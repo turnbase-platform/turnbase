@@ -13,7 +13,7 @@ Requirements documents live in [`../requirements/`](../requirements/INDEX.md) an
 | [flows/](flows/INDEX.md) | **Start here to understand the system.** Eight end-to-end journeys traced across every component they touch, naming the actual endpoints, destinations, gRPC calls, tables and requirements at each step |
 | [deployment/](deployment/INDEX.md) | Service topology, ports and startup order; Kubernetes and compose profiles; the consolidated configuration surface; schema migrations; secrets and key rotation |
 | [internal-grpc/](internal-grpc/INDEX.md) | Internal service-to-service gRPC contracts (Orchestration Service ↔ Game Host) |
-| [game-host/](game-host/INDEX.md) | Game Host & execution internals: Espresso topology, GDK Host + serialization boundary, isolation mechanisms, session/state model, crash recovery, effect delivery |
+| [game-host/](game-host/INDEX.md) | Game Host & execution internals: the gVisor sandbox per room, the Espresso runtime it replaces, GDK Host + serialization boundary, isolation mechanisms, session/state model, crash recovery, effect delivery |
 | [platform-frontend/](platform-frontend/INDEX.md) | The platform's own React shell: routing and auth tiers, the STOMP client, the game-iframe trust boundary and message relay, alert vs. notification rendering |
 | [game-frontend/](game-frontend/INDEX.md) | Game FE serving origin, iframe sandbox & CSP, shell bootstrap document — the browser-side trust boundary between platform and game code |
 | [gdk-api/](gdk-api/INDEX.md) | Public GDK API: `TurnBaseGame`, lifecycle hooks, contexts, effects, results, outcome, data model |

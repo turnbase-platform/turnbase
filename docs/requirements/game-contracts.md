@@ -2,10 +2,10 @@
 
 This document defines the communication protocol between the TurnBase platform and game backends/frontends. It specifies the message types, data structures, routing rules, and behavioral guarantees that both sides must adhere to.
 
-> **MVP scope (ADR-0006):** this contract is language-agnostic by design — it is the seam that lets
-> different guest runtimes (Espresso/Java now; GraalJS/GraalPy later) host games behind one protocol.
-> For the MVP only the **Java runtime** is implemented and it is **official-only** (untrusted Java
-> cannot be isolated on GraalVM CE — ADR-0005). The contract itself is unchanged by this scoping.
+> **Runtime and trust ([ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)):** this contract does
+> not depend on the language or runtime of a game. Only the **Java runtime** exists today. Every game is treated as
+> untrusted, official ones included, and runs in a sandbox of its own; until `IMP-M22-07` the default is still
+> Espresso inside the Game Host, which is why only official games are hosted. The contract is the same either way.
 
 ## Related Documents
 
@@ -32,7 +32,7 @@ This document defines the communication protocol between the TurnBase platform a
 | Role | Description |
 |------|-------------|
 | Platform (Orchestration Service) | Routes messages between game BE/FE, manages game state storage, enforces protocol constraints, manages session lifecycle |
-| Game Host | Platform-internal component running inside a GraalVM container; multiplexes sessions, invokes game code in-process via Truffle/Espresso contexts across the host/guest boundary (see `../specs/game-host/`) |
+| Game Host | Platform-internal component that holds the sessions and calls the game code of each one across an isolation boundary: a sandbox per room, or an Espresso context as long as that is the default (see `../specs/game-host/`) |
 | Game Backend (Game BE) | Developer-supplied code implementing game logic; receives inputs with state, returns new state and effects |
 | Game Frontend (Game FE) | Developer-supplied JS/TS code running in a sandboxed iframe; receives routed events from the platform, sends player actions |
 | Player Client | The platform's own frontend that wraps the game iframe, renders the game log, manages the WebSocket connection to the platform |
@@ -178,11 +178,11 @@ The platform communicates with the game FE via the `postMessage` API into the sa
 
 | ID | Description |
 |----|-------------|
-| CON-001 | The backend protocol is realized by **in-process invocation** across the Game Host↔guest boundary (the Game Host invokes the game inside a GraalVM Truffle/Espresso context), using a language-agnostic JSON serialization format. The invocation mechanism and wire format are a Game Host implementation concern (see `../specs/game-host/`), not part of this contract. |
+| CON-001 | The Game Host calls the game backend across an isolation boundary, one call at a time per session, using a language-agnostic JSON serialization format. How the call crosses it (a pipe into a gVisor sandbox, or a call into an Espresso context) is a Game Host implementation concern (see `../specs/game-host/`), not part of this contract. |
 | CON-002 | The frontend protocol uses the browser `postMessage` API between the platform parent window and the game iframe. |
 | CON-003 | The game BE code is stateless from the developer's perspective — handlers receive state and return new state. The Game Host holds state in local memory (primary) and persists it to Redis (durability). The Orchestration Service does not store or transmit game state; it routes inputs and delivers effects only. |
 | CON-004 | The game FE runs in a sandboxed iframe served from a **separate registrable domain** from the platform, so it is cross-site with the session cookie and can never make a credentialed request to the platform API. The frame is granted `allow-scripts allow-same-origin` and nothing else (no top-navigation, popups, forms, modals, or downloads), and its CSP is `default-src 'none'` with `connect-src 'self'` — meaning it can re-read its own bundle assets and reach nothing else on the network. Isolation is **identical for every game regardless of trust badge**; no trust-level branch exists. Realized by [`../specs/game-frontend/game-asset-serving.md`](../specs/game-frontend/game-asset-serving.md) §3, §6. |
-| CON-005 | The game BE must not use the network or filesystem or communicate with external systems; its only interaction with the platform is the in-process invocation managed by the Game Host. For the MVP's trusted official Java this is a **contract obligation** on the author, enforced at the **container layer** (no-egress network policy, read-only filesystem; gVisor in production) — **not** an in-JVM sandbox: the Espresso spike (ADR-0005) showed GraalVM CE does not deny filesystem/network in-context. See `../specs/game-host/game-host-internals.md` §4 and ADR-0006. |
+| CON-005 | The game BE must not use the network or filesystem, start processes, or communicate with external systems; its only interaction with the platform is the calls the Game Host makes to it. In a sandbox this is **enforced**: there is no network and nothing to write to, and starting a process ends the sandbox (`../specs/game-host/game-sandbox.md`). Under Espresso, still the default, it is an obligation on the author backed only by the container around the Game Host (`../specs/game-host/game-host-internals.md` §4). |
 | CON-006 | The platform manages the WebSocket connection to player clients. The game BE and game FE do not manage their own transport. |
 | CON-007 | Grace period mechanics are handled entirely by the platform. The game BE is not notified of player disconnections until the grace period expires or the player is kicked (see `reconnection-flow.md`). |
 

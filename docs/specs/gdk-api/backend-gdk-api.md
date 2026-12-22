@@ -574,7 +574,7 @@ enforce them, surfacing violations as the `GameFailureKind` values in
 | Rule | Detail | Wire mapping on violation |
 |------|--------|---------------------------|
 | Pure function of inputs | A hook's output must depend only on `(state, context)`. No mutable static state, no clocks, no randomness without a seed carried in state. **The seed comes from `InitContext.seed()`** (§4) — a rule forbidding unseeded randomness is unsatisfiable for any game with hidden information unless the platform supplies one, so it does. | — (correctness) |
-| No external I/O | No network, filesystem, or external calls (CON-005). The only interaction is the in-process GDK Host invocation. | — (contract obligation; **enforced at the container layer**, not an in-JVM sandbox exception — GraalVM CE does not deny FS/network in-context, ADR-0005; see `../game-host/game-host-internals.md` §4) |
+| No external I/O | No network, filesystem, or external calls (CON-005). The only interaction is the in-process GDK Host invocation. | — (contract obligation; **enforced outside the JVM** by the game's gVisor sandbox, `../game-host/game-sandbox.md`; under the Espresso runtime by the container only, `../game-host/game-host-internals.md` §4) |
 | No self-initiated comms | A hook only produces output in response to an input (FR-PROC-003). Timers/delayed events must be derived from future actions, holding deadlines in state. | — |
 | Sequential processing | Inputs for a session are delivered one at a time, in arrival order (FR-PROC-001/002). Hooks need not be thread-safe across sessions but must not share state between sessions. | — |
 | Handler timeout | A hook must return within the configured budget (default **30 s**, NFR-REL-002). | `TIMEOUT` |

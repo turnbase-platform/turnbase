@@ -22,17 +22,18 @@ also exists in [dark](docs/assets/game-dark.webp).
 flowchart LR
     Browser["Browser<br/>React 19 SPA"] -- "REST + STOMP/WebSocket" --> Platform["Platform Monolith<br/>Spring Boot 4, modular"]
     Browser -- "postMessage only" --> GameUI["Game frontend<br/>sandboxed iframe"]
-    Platform -- gRPC --> Host["Game Host<br/>GraalVM Espresso"]
+    Platform -- gRPC --> Host["Game Host<br/>isolates every game"]
     Host -- "runs" --> Game["Game backend<br/>JAR on the SDK"]
     Platform --- PG[("PostgreSQL")]
     Platform --- Redis[("Redis")]
     Platform --- S3[("S3-compatible store<br/>game bundles")]
 ```
 
-The platform knows nothing about any game: game code runs in a GraalVM Espresso sandbox in a separate service, and
-game UIs run in sandboxed iframes that can only talk to the shell by `postMessage`. Where each part lives:
+The platform knows nothing about any game: every game counts as untrusted. Game code runs isolated in a
+separate service: in GraalVM Espresso by default, or in a [gVisor sandbox per room](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md),
+which is merged, optional and due to replace it. Game UIs run in sandboxed iframes that can only talk to the shell by `postMessage`. Where each part lives:
 [`ARCHITECTURE.md`](ARCHITECTURE.md); the end-to-end journeys: [`docs/specs/flows/`](docs/specs/flows/INDEX.md);
-the decisions and their reasons: [22 ADRs](docs/decisions/INDEX.md).
+the decisions and their reasons: [23 ADRs](docs/decisions/INDEX.md).
 
 ## Repositories
 
@@ -40,7 +41,7 @@ the decisions and their reasons: [22 ADRs](docs/decisions/INDEX.md).
 |---|---|
 | [`turnbase`](https://github.com/turnbase-platform/turnbase) | This repository: documentation, specifications, the build plan, and the submodules below |
 | [`turnbase-platform`](turnbase-platform) | The Platform Monolith (Java 21, Spring Boot 4.1) |
-| [`turnbase-game-host`](turnbase-game-host) | The Game Host: runs game backends in Espresso |
+| [`turnbase-game-host`](turnbase-game-host) | The Game Host: runs game backends isolated, in Espresso or in gVisor sandboxes |
 | [`turnbase-frontend`](turnbase-frontend) | The platform frontend (React 19, TypeScript, [Astryx](https://github.com/facebook/astryx)) |
 | [`turnbase-sdk`](turnbase-sdk) | The public SDK: `TurnBaseGame`, the test harness, and the FE GDK |
 | [`turnbase-common`](turnbase-common) | Internal shared library: the gRPC stubs |

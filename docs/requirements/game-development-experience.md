@@ -2,22 +2,20 @@
 
 This document defines the requirements for the Game Development Kit (GDK), game packaging, upload pipeline, and local development workflow. It specifies what the platform provides to game developers and the constraints on game bundles.
 
-> **MVP scope (ADR-0006):** the Espresso spike (ADR-0005) showed in-JVM Espresso on GraalVM CE cannot
-> isolate *untrusted* Java. The **MVP therefore hosts official, first-party Java games only** —
-> community-uploaded and privately-hosted **backends are disabled for the MVP**, in any language.
-> The Java (JVM) GDK described here is exercised by the official games; **untrusted third-party
-> backends return post-MVP** (hardened-container Java, and new **JS/Python GDKs** on GraalJS/GraalPy).
-> The upload/packaging requirements below describe the full target design; for the MVP they apply to
-> the first-party/official deployment path and to frontend assets, not to an untrusted backend upload
-> path. See [`../decisions/0006-game-trust-model-java-official-only.md`](../decisions/0006-game-trust-model-java-official-only.md).
+> **Current scope ([ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)):** the platform hosts
+> **official Java games only**, and uploads of game backends are closed. Not because official games are trusted,
+> since no game is, but because the gVisor sandbox that makes a stranger's game safe to run is not yet the default
+> and has not been reviewed independently (`IMP-M22-07`, `IMP-M22-08`). The upload and packaging requirements
+> below describe the full target design; today they apply to the official deployment path and to frontend assets.
+> Backends in other languages need a GDK and a runtime inside the sandbox; neither exists.
 
 ## Related Documents
 
 - `game-contracts.md` — communication protocol between platform and game BE/FE
 - `game-catalog.md` — game listing, detail pages, management, versioning
 - `game-rooms.md` — room lifecycle, team templates, game parameters, host controls
-- Platform Architecture (TBD) — Game Host internals, container lifecycle, Truffle context management
-- `../decisions/INDEX.md` — ADR-0006 (game trust model — official-only Java backends for the MVP)
+- Platform Architecture (TBD) — Game Host internals, container lifecycle, sandboxes
+- `../decisions/INDEX.md` — ADR-0023 (every game untrusted, one gVisor sandbox per room), which replaces the trust model of ADR-0006
 
 ## Related API Specifications
 
@@ -189,7 +187,7 @@ not a presentation detail (see FR-ASSET-001). Realized by
 | CON-004 | Game state serialization uses JSON. The GDK Host handles serialization transparently; game developers work with plain objects. |
 | CON-005 | The manifest is the single source of truth for all game metadata. Metadata changes that require a new version (team templates, capability flags, parameters, tags) can only be updated via a new bundle upload, as defined in `game-catalog.md` FR-GAME-008. |
 | CON-006 | The game frontend is served within a platform-controlled HTML shell that injects the FE GDK. The game bundle contains only the JS/CSS/asset build output, not an HTML file. |
-| CON-007 | Game backend code must target Java 21. GraalVM Espresso provides a Java 21 guest JVM inside the Game Host; Java 22+ APIs are unavailable at runtime. The GDK artifact is compiled targeting Java 21 bytecode. |
+| CON-007 | Game backend code must target Java 21. Games run on Java 21, in a sandbox as under Espresso; Java 22+ APIs are unavailable at runtime. The GDK artifact is compiled targeting Java 21 bytecode. |
 
 ---
 

@@ -224,9 +224,8 @@ The Markdown renderer must therefore run **locked down**:
 **Accepted residual:** game code typically interpolates usernames into log entries (`**Alice** played
 the Queen of Spades`). A username containing Markdown metacharacters can therefore corrupt the
 *formatting* of a log line. With raw HTML disabled this is cosmetic — it cannot become markup or
-script injection — and it is accepted. (Under ADR-0006 the MVP runs official games only, so the
-composing code is first-party; the renderer restriction is what keeps this bounded when third-party
-games arrive.)
+script injection — and it is accepted. (The composing code is untrusted, ADR-0023: the
+renderer restriction is what keeps this bounded, not who wrote the game.)
 
 ### The game info document
 

@@ -1,6 +1,6 @@
 # Flow 03 — One Game Turn
 
-Bob submits a move. It reaches guest Java inside an Espresso context and comes back as effects that
+Bob submits a move. It reaches the game's Java code inside its isolated runtime (a gVisor sandbox or an Espresso context) and comes back as effects that
 fan out to four different audiences with four different views. This is the hot path — everything
 here runs on every action of every game.
 
@@ -70,8 +70,8 @@ inside the handler — `FR-DELIVER-002`'s filtering is not the only thing keepin
 | 3 | Orchestration | gRPC `ProcessInput(sessionId, sequence=43, input)` | — |
 | 4 | Game Host | `sequence <= lastAppliedSequence` → **replay**: return the retained result, do not re-invoke | — |
 | 5 | Game Host | Otherwise acquire the session's **single-flight lock** | — |
-| 6 | Game Host | GDK Host deserializes the input across the Espresso boundary | — |
-| 7 | Espresso | `onAction(state, context, input)` under a 30 s watchdog (`FR-CTX-008`) | guest heap |
+| 6 | Game Host | GDK Host deserializes the input across the runtime boundary | — |
+| 7 | Game code | `onAction(state, context, input)` under a 30 s watchdog (`FR-CTX-008`) | guest heap |
 | 8 | Game Host | Serializes the result: new state + ordered effect list | Redis session record |
 | 9 | Game Host | `lastAppliedSequence = 43`; returns the effect list | **Redis** |
 

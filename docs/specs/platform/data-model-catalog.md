@@ -127,8 +127,8 @@ leaving them to `NULLS` default ordering, which differs between ascending and de
 key and the display value coalesce to different strings on purpose, one for a stable order, one for a
 reader.
 
-**Under ADR-0006 the MVP has no community games at all** — `runtime: "jvm"` is the only runtime and
-is official-only — so for the MVP every row here has `owner_user_id IS NULL`, `badge = 'OFFICIAL'`,
+**The MVP has no community games at all** — `runtime: "jvm"` is the only runtime and is official-only
+until the sandbox of ADR-0023 is the default and reviewed (`IMP-M22-08`) — so for the MVP every row here has `owner_user_id IS NULL`, `badge = 'OFFICIAL'`,
 and the review queue (§4) is empty. The schema is written for the post-MVP state because retrofitting
 ownership onto a catalog is a data migration, and because `game-catalog.md` and `admin-tooling.md`
 specify the community path in full.
@@ -275,8 +275,8 @@ database to reject badly.
 
 FR-GAME-014 clears *Verified* status on a new version upload. Applied as an unconditional
 `badge = 'UNVERIFIED'` — which is how `file-uploads.md` step 3.6 and an earlier version of §8's
-traceability row read it — **every official upload aborts**, and under ADR-0006 that is every upload
-the MVP has.
+traceability row read it — **every official upload aborts**, and while uploads are official-only that is every
+upload there is.
 
 The mechanism is `game_official_ownerless_ck`, and it is doing exactly what it should. An Official
 game has `owner_user_id IS NULL`; the check is an equivalence, so writing `badge = 'UNVERIFIED'` on a
@@ -618,7 +618,7 @@ retired there.
   from being deleted, so the state is recoverable in principle — but nothing in the schema or the
   requirements says how, and `admin-tooling.md` OQ-001 leaves open whether resubmission is even
   permitted. The clean alternative is a "pending version" distinct from the active one, which the
-  single-active-version model of FR-GAME-010 does not have. Dormant for the MVP under ADR-0006; must
+  single-active-version model of FR-GAME-010 does not have. Dormant while uploads are official-only; must
   be resolved before community uploads open.
 - **OQ-003** — FR-REV-001's "pending review" state has no owner-facing representation. §4 models it
   as an undecided row, which serves FR-REV-002's admin queue, but FR-UPROF-002 gives owners

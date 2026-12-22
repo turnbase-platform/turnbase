@@ -16,14 +16,14 @@ Paths are relative to `docs/specs/`. A new open question gets a row here in the 
 |---|---|
 | `gdk-api/frontend-gdk-api.md` OQ-001 reconnection re-init | Resolved in the document: the iframe reloads, so the client receives a fresh `init` and then its per-viewer view. |
 | `game-host/game-host-internals.md` §18 OQ-5 eager or lazy reassignment | Resolved 2026-10-29 (`IMP-M18-12`): lazy. |
-| `game-host/game-host-internals.md` §18 OQ-6 twelve Espresso contexts per JVM | Resolved 2026-11-06 (`IMP-M20-18`): the host counts creations and retires at the limit. |
+| `game-host/game-host-internals.md` §18 OQ-6 twelve Espresso contexts per JVM | Resolved 2026-11-06 (`IMP-M20-18`): the host counts creations and retires at the limit. Goes away with Espresso (`IMP-M22-07`). |
 | `deployment/local-environment.md` §10 OQ-001 startup budget is a guess | Measured by `IMP-M20-17` (*Startup time* in the same document). The ≤ 30 s target holds; no CI assertion, because CI is not running. |
 
 ## Decisions for the owner
 
 | Question | Options | Recommendation |
 |---|---|---|
-| `platform/data-model-catalog.md` §7 OQ-001 a rejected re-approval leaves a game stuck | (a) a *pending version* row distinct from the active one; (b) let a rejection reactivate the previous `SUPERSEDED` version; (c) refuse upload of a community game while a review is open | (a). It is the only one that keeps the catalog entry live while a patch is reviewed. Must be decided before community uploads open (ADR-0006). |
+| `platform/data-model-catalog.md` §7 OQ-001 a rejected re-approval leaves a game stuck | (a) a *pending version* row distinct from the active one; (b) let a rejection reactivate the previous `SUPERSEDED` version; (c) refuse upload of a community game while a review is open | (a). It is the only one that keeps the catalog entry live while a patch is reviewed. Must be decided before community uploads open (ADR-0023, `IMP-M22-08`). |
 | `platform/data-model-catalog.md` §7 OQ-003 owner cannot see "pending review" | (a) add a requirement: the owner's game view shows the open review and the submit action answers a domain error; (b) leave the raw unique violation | (a). The read is one `EXISTS` over the partial index. |
 | `game-frontend/game-asset-serving.md` §12 OQ-001 fullscreen | (a) `allow="fullscreen"` on the game iframe; (b) keep `allow=""` | (b) until a game asks; (a) is safe (user-gesture gated) and one attribute. |
 | `deployment/local-environment.md` §10 OQ-002 no backup for the local Postgres volume | (a) state that losing the volume is acceptable locally; (b) a documented `pg_dump` target | (a) for local, and move the question to M22 (cloud) where history is real data. |

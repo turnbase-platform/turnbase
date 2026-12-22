@@ -31,7 +31,7 @@ gaps, found while building `IMP-M4-05`:
 /api/games/{gameId}/versions` — it assumes `gameId` already names a row. `game-catalog.md` FR-GAME-001
 ("upload new game... deferred to the Game SDK specification") and
 `game-development-experience.md` FR-UPLOAD-001 both defer the mechanism onward, and neither onward
-reference ever lands on it. Under `ADR-0006` the MVP has exactly one path that needs this to work —
+reference ever lands on it. While uploads are official-only (`bundle-format.md` §1.1) the MVP has exactly one path that needs this to work —
 the admin's own official upload (FR-OFF-001) — so this document supplies it for that path only; the
 community path (FR-GAME-001 proper) stays deferred, and is `IMP-M4-01`'s gap to close when community
 uploads open, not this one's.
@@ -129,7 +129,7 @@ is Official or (once community uploads open) Unverified.
 **What differs is auth and what activation does *not* do.** These three routes sit on the admin
 listener behind Basic auth (§2) rather than a player session, because the caller creating an Official
 game's version has no session to hold — and, per `bundle-format.md` §3.2 stage E4, this is the path
-that makes `runtime: "jvm"` legal at all (`ADR-0006`): E4 checks two things, only one of which existed
+that makes `runtime: "jvm"` legal at all: E4 checks two things, only one of which existed
 before this document — `game.badge = 'OFFICIAL' AND game.owner_user_id IS NULL` (`IMP-M4-03`, already
 built) **and** that the request arrived through this section's routes, not the public
 `/api/games/{gameId}/versions` ones. The second half has no mechanism to check *except* which listener
@@ -169,7 +169,7 @@ GET /admin/games
 ```
 
 No pagination — `pagination-filtering-sorting.md` is for the public catalog's scale; the queue is
-every currently-undecided community submission, which `ADR-0006`'s MVP holds at exactly zero.
+every currently-undecided community submission, which the official-only MVP holds at exactly zero.
 
 ### 5.2 `GET /admin/games/{gameId}` — full detail
 

@@ -1,0 +1,206 @@
+# The Game Sandbox
+
+How a game that may be hostile is run: one gVisor sandbox per room, created by a launcher outside the Game Host.
+Decided by [ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md), which also holds the
+measurements and, under *What this does not prove*, the limits of the evidence.
+
+> **Not the default yet.** `turnbase.gamehost.runtime` is `espresso` until `IMP-M22-07` changes it. The value `sandbox`
+> selects what is described here. The Espresso runtime is in [`game-host-internals.md`](game-host-internals.md),
+> along with everything the two share: sessions, the Redis record, sequencing, delivery, registration.
+
+- **Requirements:** `platform-architecture.md` FR-CTX-001 to FR-CTX-012, FR-SEC-001, FR-SEC-005, FR-FAIL-007,
+  NFR-SEC-001 to NFR-SEC-003
+- **Code:** `turnbase-game-host`, packages `launcher`, `sandbox`, `wire`, `runtime` and `bridge`, and the image in `sandbox/`
+
+---
+
+## 1. Rules
+
+1. No game is trusted, official ones included. There is one path and no exception list.
+2. A sandbox serves one room, once. It is never returned to the pool.
+3. Everything a sandbox writes is treated as written by an attacker.
+4. The Game Host can ask for one more blank sandbox and for nothing else.
+5. If a sandbox cannot be made as specified, no game starts. Nothing falls back to Espresso.
+
+---
+
+## 2. Parts
+
+```
+ Game Host container                       Launcher container (no network, no credentials)
+┌──────────────────────────┐              ┌──────────────────────────────────────────────┐
+│ dispatcher, sessions     │  Unix socket │ SandboxLauncher                              │
+│ SandboxGameRuntime       │  one         │  pool of booted, blank sandboxes             │
+│  └ GameSandbox per room ─┼──connection──┼─► ┌─ gVisor sandbox ───────────────────────┐ │
+│ checks every reply       │  per sandbox │   │ Java 21 process: SandboxMain + the game │ │
+│ no extra privileges      │              │   │ no network, read-only root, hard limits │ │
+└──────────────────────────┘              │   └─────────────────────────────────────────┘ │
+                                          └──────────────────────────────────────────────┘
+```
+
+| Part | Does | Trusted |
+|---|---|---|
+| `SandboxGameRuntime`, `GameSandbox` | Keep one sandbox per session, send calls, enforce deadlines, read replies | Yes |
+| `SandboxLauncher` | Accepts a connection, joins it to one sandbox, destroys the sandbox when the connection ends. It copies bytes and never interprets them | Yes, and privileged |
+| `SandboxMain` | The process inside: loads the game, answers calls | **No.** The game shares its JVM, so nothing in it is a security control |
+
+The connection is the sandbox's lifetime. Closing it destroys the sandbox, and a sandbox that dies closes it. If the
+Game Host dies, its connections close and its sandboxes go with it.
+
+---
+
+## 3. What a sandbox is given
+
+The whole specification is `sandbox/sandbox.json`, an OCI runtime specification. It is the same for every sandbox except
+for an id.
+
+| Property | Value |
+|---|---|
+| Kernel | gVisor (`runsc`, `systrap` platform), pinned by content hash; x86-64 only |
+| Identity | uid and gid 65534, no capabilities, `noNewPrivileges` |
+| Network | None. No host Unix sockets or FIFOs either |
+| Files | A read-only root with a minimal Java runtime, its shared libraries, the game bridge and a class-data archive. No shell. `/tmp` exists and is read-only |
+| Secrets | None. The environment is empty |
+| Memory | 384 MB, no swap, enforced by cgroup; the JVM inside takes at most 160 MB of heap |
+| CPU | 1 core |
+| Threads | 256 |
+| The game | Sent over the pipe and loaded from memory; at most 32 MB |
+
+**System-call filter.** gVisor applies it to the game itself. Two kinds of refusal:
+
+| Refusal | Calls | Why |
+|---|---|---|
+| The sandbox is killed | Starting a process (`execve`, `fork`, a `clone` that is not a thread), `ptrace`, `process_vm_*`, `unshare`, `setns`, `mount`, `chroot`, `pivot_root`, `memfd_create`, `io_uring_setup` | Neither the JVM nor an honest game makes them, so one is evidence of an attack |
+| An error is returned | `socket`, `socketpair`, `clone3` | The C library and the JDK probe for these in ordinary use |
+
+---
+
+## 4. The launcher
+
+One connection takes one sandbox: a booted one from the pool, or a new one if the pool is empty. The client sends no
+parameters, so a compromised Game Host gains no more than blank sandboxes.
+
+- **Pool.** Blank sandboxes hold no game, so any room can use any of them and the pool does not grow with the catalogue.
+  Refilling starts one at a time, so it competes little with rooms being played.
+- **Cap.** `SANDBOX_MAX` counts every live sandbox, pooled ones included. At the cap a connection is closed at once and the
+  start is refused.
+- **Limits are a condition for running.** The launcher sets up its cgroups first and exits if it cannot.
+- **Socket.** Readable and writable by the Game Host's group only.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `SANDBOX_SOCKET` | `/run/turnbase-sandbox/launcher.sock` | Where it listens |
+| `SANDBOX_POOL_SIZE` | `2` | Blank sandboxes kept booted |
+| `SANDBOX_MAX` | `16` | Live sandboxes at one time |
+
+**Its container** has no network, a read-only root and six capabilities: `SYS_ADMIN`, `SYS_CHROOT`, `SETUID`, `SETGID`,
+`SETPCAP`, `SYS_PTRACE`. It runs without Docker's default seccomp and AppArmor profiles and needs a writable cgroup tree
+(Docker 28 or later). That is more than it should end up with, and reducing it is `IMP-M22-03`. The compose definition is
+`deploy/compose/docker-compose.sandbox.yml` in `turnbase-platform`; there is no Kubernetes definition yet (`IMP-M22-05`).
+
+---
+
+## 5. The pipe
+
+`SandboxWire` defines length-prefixed frames, one reply per request:
+
+- **Request:** `int id`, `byte op`, then a fixed number of `int length` + bytes for that `op`. The first request is `LOAD`,
+  with the game's JAR. The others carry the same JSON texts as the calls of `game-host-internals.md` §3.3.
+- **Reply:** `int id`, `byte status`, `int length`, bytes.
+
+What the trusted side checks, and what happens if it fails:
+
+| Check | Where | On failure |
+|---|---|---|
+| The reply answers this request, its status exists, its length is at most 24 MB | `SandboxWire.readReply` | Sandbox destroyed |
+| It arrives within the handler timeout | `GameSandbox` | Sandbox destroyed |
+| Memory is allocated as bytes arrive, never from a claimed length | `SandboxWire` | (a false length gains nothing) |
+| The text is one complete envelope: at most 10 MB of state, 500,000 JSON tokens and 1,000 effects, nothing after it | `EnvelopeCodec` | The input fails; the sandbox stays |
+| Every recipient is in the room | Platform, `EffectFanOut` | The effect is not delivered (`../api-design/websocket.md`) |
+| Every player in a result took part | Platform, history recording | The outcome is not recorded |
+
+A game can forge a well-formed reply to its own call. That gains it nothing: it could have returned the same value honestly.
+
+---
+
+## 6. Life of a sandbox
+
+1. **Start.** The first call for a session connects to the launcher and sends the JAR. A sandbox that dies during this is
+   replaced once, because a pooled one may have died while waiting.
+2. **Play.** Calls for one session are made one at a time. Rooms do not share anything, so they do not wait for each other.
+3. **Loss.** After a crash, a hang, a limit kill or a broken reply the room keeps its last stored state. Its next input starts
+   a new sandbox and restores the session there from the Redis record.
+4. **Idle.** A sandbox without a call for `turnbase.gamehost.context-idle-eviction` (5 minutes) is destroyed. The room continues in a
+   new one as in step 3.
+5. **End.** Ending the session closes the connection at once, even in the middle of a call, so a hung game does not
+   outlive its room.
+
+Host selection still prefers a host that reports the game version (`game-host-internals.md` §11), but it gains nothing here, since
+a blank sandbox fits every game. The guest boot limits, the context budget and the warm-up of that document do not apply.
+
+---
+
+## 7. Failures
+
+| What happened | Failure reported | `turnbase_sandbox_closed_total` | Launcher log `reason=` |
+|---|---|---|---|
+| Handler threw | `HANDLER_EXCEPTION` | (sandbox stays) | |
+| Entry class missing or wrong | `CODE_LOAD_ERROR` | `ROOM_ENDED` | `room-closed` |
+| No answer in time | `TIMEOUT` | `TIMEOUT` | `room-closed` |
+| Bad frame | `MALFORMED_OUTPUT` | `MALFORMED_REPLY` | `room-closed` |
+| Bad envelope inside a good frame | `MALFORMED_OUTPUT` or `STATE_TOO_LARGE` | (sandbox stays) | |
+| Forbidden system call | `CONTEXT_CRASH` | `CRASHED` | `forbidden-syscall` |
+| Over the memory limit | `CONTEXT_CRASH` | `CRASHED` | `limit-exceeded` |
+| Heap full, or the game exited | `CONTEXT_CRASH` | `CRASHED` | `exit-3`, or its own code |
+| Launcher missing or at its cap | Transport `UNAVAILABLE`, the start is refused | | `refused: no capacity left` at the cap |
+
+---
+
+## 8. Watching it
+
+Two observers, both outside the sandbox. gVisor tells the launcher how a sandbox ended; the Game Host knows what was wrong with
+what it received. The alerts are in `../deployment/observability.md` §6.
+
+| Signal | Source |
+|---|---|
+| `turnbase_sandbox_closed_total{reason}` | Game Host |
+| `turnbase_sandbox_live`, `turnbase_sandbox_start_seconds` | Game Host |
+| `turnbase_launcher_sandbox_ended_total{sandbox_end}` | Counted from the launcher's log, because the launcher has no network and cannot be scraped (`../deployment/observability.md` §7) |
+
+gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22-06`).
+
+---
+
+## 9. Configuration of the Game Host
+
+| Key | Default | Meaning |
+|---|---|---|
+| `turnbase.gamehost.runtime` | `espresso` | `sandbox` selects this runtime. No Espresso object exists in the process then |
+| `turnbase.gamehost.sandbox.socket` | `/run/turnbase-sandbox/launcher.sock` | The launcher's socket |
+| `turnbase.gamehost.sandbox.start-timeout` | `10s` | Longest wait for a sandbox to take its game |
+
+`turnbase.gamehost.handler-timeout` and `turnbase.gamehost.context-idle-eviction` apply to both runtimes.
+
+---
+
+## 10. Tests
+
+`SandboxedGamesIT` builds the sandbox image, starts it with Testcontainers under the same privileges as in compose, and plays a hostile game
+(`HostileGame`) against it while a second room keeps playing. It covers the reach for files, network and launcher, process
+starts, forged and oversized replies, exhaustion of heap, native memory, threads and CPU, abandoned rooms, and recovery.
+`SandboxWireTest` and `SandboxGameRuntimeTest` cover the frame format and the life cycle without gVisor.
+
+A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
+
+---
+
+## 11. Open
+
+| Question | Item |
+|---|---|
+| The launcher's six capabilities and its missing seccomp and AppArmor profiles | `IMP-M22-03` |
+| A slow game may hold a Game Host thread for the 30 s handler timeout | `IMP-M22-04` |
+| Kubernetes, separate machines, simultaneous attacks | `IMP-M22-05` |
+| gVisor's own signals | `IMP-M22-06` |
+| Review by somebody who did not build it | `IMP-M22-08` |
+| Side channels between sandboxes on one CPU | Not tested; in scope for `IMP-M22-08` |

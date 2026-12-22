@@ -1,14 +1,14 @@
 # Flow 08 — From a Bundle on Disk to a Game Being Played
 
 A developer has a built game bundle. This traces it to a room playing it: upload, validation,
-catalog, and the first `CreateSession` that loads it into an Espresso context.
+catalog, and the first `CreateSession` that runs it.
 
 **Components:** developer's machine, Platform Monolith, object storage (MinIO/S3), PostgreSQL, Game
 Host, and eventually a browser.
 
-**Read [ADR-0006](../../decisions/0006-game-trust-model-java-official-only.md) first.** For the MVP
-`runtime: "jvm"` is the only runtime and it is **official-only** — untrusted Java cannot be isolated
-on GraalVM CE. So the community path below is fully specified and, in the MVP, only ever walked by a
+**Read [ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md) first.** No game is trusted, and
+`runtime: "jvm"`, the only runtime, stays **official-only** until the sandbox is the default and reviewed.
+So the community path below is fully specified and, in the MVP, only ever walked by a
 platform operator. It is specified anyway because retrofitting ownership and review onto a live
 catalog is a data migration, and because `game-catalog.md` and `admin-tooling.md` describe the
 community path in full.
@@ -165,8 +165,8 @@ The validated bundle is unpacked into `/g/{gameId}/{version}/`
 |---|---|---|
 | 1 | Monolith | Room created; `room.game_version` pinned from `game.active_version_id` at that moment |
 | 2 | Monolith | `START_GAME` → `CreateSession(gameId, version, …)` |
-| 3 | Game Host | Selects a warm Espresso context for `(gameId, version)` or creates one; fetches the JAR from the artifact store through its cache |
-| 4 | Espresso | Guest classloader loads the game; `onInit` at sequence 0 |
+| 3 | Game Host | Gives the session its runtime (its own sandbox, or a shared Espresso context for `(gameId, version)`); fetches the JAR from the artifact store through its cache |
+| 4 | Game runtime | Loads the game's classes; `onInit` at sequence 0 |
 | 5 | Client | Loads `gameFrontendUrl` into a sandboxed iframe; the shell's trusted postMessage origin is exactly `new URL(gameFrontendUrl).origin` |
 
 **Step 1 pins the version at room creation, not at session start.** A rematch after a mid-lobby

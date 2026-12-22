@@ -60,10 +60,18 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 
 | ID | Item | Repo | Depends on | Status |
 |---|---|---|---|---|
+| `IMP-M22-01` | ADR-0023 accepted, the corpus follows it | `turnbase` | — | DONE |
+| `IMP-M22-02` | The gVisor sandbox runtime merged, Espresso still the default | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-01` | WIP (session 300) |
+| `IMP-M22-03` | Fewer launcher privileges | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
+| `IMP-M22-04` | A shorter handler limit, and a bound on threads slow games hold | `turnbase-game-host`, `turnbase` | `IMP-M22-02` | READY |
+| `IMP-M22-05` | The sandbox on Kubernetes and on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-03`, `IMP-M22-04` | READY |
+| `IMP-M22-06` | gVisor's own metrics and runtime monitoring | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
+| `IMP-M22-07` | The sandbox is the default, Espresso is removed | `turnbase-game-host`, `turnbase-platform`, `turnbase` | `IMP-M22-05`, `IMP-M22-06` | READY |
+| `IMP-M22-08` | An independent security review | `turnbase` | `IMP-M22-07` | READY |
 
-No milestone is open; the next (M22, cloud deployment, from ADR-0021) is registered here when it is planned.
+**M22 is only partly planned.** These eight items are its game-sandbox part (ADR-0023). The cloud deployment itself (ADR-0021) still needs its design pass; its items are registered when it is planned, and `IMP-M22-05` waits for the environment they create.
 
-**244 live items.** `IMP-M21-01…12` were added 2026-11-07 for the public release: licence and licence audit, a privacy and secrets gate, public coordinates and distribution on GitHub, release workflows, the landing page and the engineering story, READMEs and settings, 7WD's decision, the flip, consumers on `0.1.0` and an outside check; see [`archive/M21-public-release.md`](archive/M21-public-release.md). `IMP-M20-01…22` were added 2026-11-04 from the refinement spike ([`../reviews/2026-11-04-refinement-spike/INDEX.md`](../reviews/2026-11-04-refinement-spike/INDEX.md)): the files a session reads first, checked code maps and references, an honest and cheaper build, code and architecture debt, manifest credits; see [`archive/M20-refinement.md`](archive/M20-refinement.md). `IMP-M19-01` (the immersive game room) was added 2026-10-27. `IMP-M18-01…17` were added 2026-10-24 by the Phase B design round ([`load-testing-phase-b.md`](../specs/deployment/load-testing-phase-b.md)): spec groundwork (`01`), capacity on one node with the cores reallocated to PostgreSQL (`02…07`), the Platform scaling out with room affinity and a two-replica minimum (`08…10`), the Game Host spreading, `OQ-5` by measurement and KEDA autoscaling (`11…13`), and the harness and runs (`14…17`); see the M18 section. `IMP-M17-01…05` were added 2026-10-22 from the M16 re-verification, in which the database was the first thing to break (`platform-operations.md` FR-DBQ-*, NFR-DBQ-*): the sweep re-read (`01`), history-independent game-path queries (`02`), an explicit pool size (`03`), the pool size measured (`04`) and the re-verification runs (`05`); see the M17 section. `IMP-M16-01…15` were added 2026-10-19 from the 18 findings of Phase A ([`load-testing.md`](../specs/deployment/load-testing.md) §13): the harness and record corrections (`01`), the Game Host wedge and boot fixes (`02…06`), the platform's room ownership, Redis keys, scans and threads (`07…10`), the subscribe race and the 300 s stall (`11`, `12`), the CPU profile (`13`) and the two re-verification runs (`14`, `15`); see the M16 section. `IMP-M15-01…13` were added 2026-10-18 by the load-testing design ([`load-testing.md`](../specs/deployment/load-testing.md)): the spec groundwork and the four fixes the chart and the platform need before anything can be measured (`01…06`), the k6 harness and its scenarios (`07…10`), and the baseline runs, split into three run items so that none outlasts a session (`11…13`); see the M15 section. `IMP-M14-01…03` were added 2026-10-17 by ADR-0018: a game start that survives a cold, restarting or wedged Game Host and shows its progress; see the M14 section. `IMP-M13-01…08` were added 2026-10-12 after the owner reviewed the running M12 build and found it did not match the approved prototype: see the M13 section. `IMP-M12-01…11` were added 2026-10-11 by [ADR-0017](../decisions/0017-turnbase-visual-identity.md): the approved prototype look replaces the stock Astryx theme across every view while the services, reducers and sockets stay as they are (see the M12 section). Before them, 137 live items. `IMP-M11-01…08` were added 2026-10-10 by [ADR-0016](../decisions/0016-spring-boot-4-migration.md), closing `IMP-GATE-97`: both Spring Boot services move to Boot 4.1.1 because two CRITICAL `spring-webmvc` CVEs have no fix on the 3.5 line. **M11 runs before M10** — every `IMP-M10-*` item depends on `IMP-M11-08` — and its items are judged locally with CI not awaited (see the M11 section). `IMP-M10-01…24` were added 2026-10-10 from the
+**252 live items.** `IMP-M22-01…08` were added 2026-12-22 by [ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game untrusted and in a gVisor sandbox of its own; see the M22 section. `IMP-M21-01…12` were added 2026-11-07 for the public release: licence and licence audit, a privacy and secrets gate, public coordinates and distribution on GitHub, release workflows, the landing page and the engineering story, READMEs and settings, 7WD's decision, the flip, consumers on `0.1.0` and an outside check; see [`archive/M21-public-release.md`](archive/M21-public-release.md). `IMP-M20-01…22` were added 2026-11-04 from the refinement spike ([`../reviews/2026-11-04-refinement-spike/INDEX.md`](../reviews/2026-11-04-refinement-spike/INDEX.md)): the files a session reads first, checked code maps and references, an honest and cheaper build, code and architecture debt, manifest credits; see [`archive/M20-refinement.md`](archive/M20-refinement.md). `IMP-M19-01` (the immersive game room) was added 2026-10-27. `IMP-M18-01…17` were added 2026-10-24 by the Phase B design round ([`load-testing-phase-b.md`](../specs/deployment/load-testing-phase-b.md)): spec groundwork (`01`), capacity on one node with the cores reallocated to PostgreSQL (`02…07`), the Platform scaling out with room affinity and a two-replica minimum (`08…10`), the Game Host spreading, `OQ-5` by measurement and KEDA autoscaling (`11…13`), and the harness and runs (`14…17`); see the M18 section. `IMP-M17-01…05` were added 2026-10-22 from the M16 re-verification, in which the database was the first thing to break (`platform-operations.md` FR-DBQ-*, NFR-DBQ-*): the sweep re-read (`01`), history-independent game-path queries (`02`), an explicit pool size (`03`), the pool size measured (`04`) and the re-verification runs (`05`); see the M17 section. `IMP-M16-01…15` were added 2026-10-19 from the 18 findings of Phase A ([`load-testing.md`](../specs/deployment/load-testing.md) §13): the harness and record corrections (`01`), the Game Host wedge and boot fixes (`02…06`), the platform's room ownership, Redis keys, scans and threads (`07…10`), the subscribe race and the 300 s stall (`11`, `12`), the CPU profile (`13`) and the two re-verification runs (`14`, `15`); see the M16 section. `IMP-M15-01…13` were added 2026-10-18 by the load-testing design ([`load-testing.md`](../specs/deployment/load-testing.md)): the spec groundwork and the four fixes the chart and the platform need before anything can be measured (`01…06`), the k6 harness and its scenarios (`07…10`), and the baseline runs, split into three run items so that none outlasts a session (`11…13`); see the M15 section. `IMP-M14-01…03` were added 2026-10-17 by ADR-0018: a game start that survives a cold, restarting or wedged Game Host and shows its progress; see the M14 section. `IMP-M13-01…08` were added 2026-10-12 after the owner reviewed the running M12 build and found it did not match the approved prototype: see the M13 section. `IMP-M12-01…11` were added 2026-10-11 by [ADR-0017](../decisions/0017-turnbase-visual-identity.md): the approved prototype look replaces the stock Astryx theme across every view while the services, reducers and sockets stay as they are (see the M12 section). Before them, 137 live items. `IMP-M11-01…08` were added 2026-10-10 by [ADR-0016](../decisions/0016-spring-boot-4-migration.md), closing `IMP-GATE-97`: both Spring Boot services move to Boot 4.1.1 because two CRITICAL `spring-webmvc` CVEs have no fix on the 3.5 line. **M11 runs before M10** — every `IMP-M10-*` item depends on `IMP-M11-08` — and its items are judged locally with CI not awaited (see the M11 section). `IMP-M10-01…24` were added 2026-10-10 from the
 [E2E & security audit](../reviews/2026-10-10-e2e-security-audit/INDEX.md) (`AUD-01…24`), the first
 black-box run of the full stack after the build plan reached 105: two Critical cross-user breaches
 (`IMP-M10-01` the ownerless-upload hole closed by `IMP-GATE-96`, `IMP-M10-02` the wildcard-subscribe
@@ -78,6 +86,112 @@ its section under M3. `IMP-M3-13` was added 2026-09-30, closing IMP-GATE-91 — 
 Statuses are seeded as `READY`. **No item is gated** — the 2026-08-16 audit's 23 blockers are all
 closed (see *Readiness gates* at the end for what each fix changed). An item's real status is
 whatever its own *Depends on* implies.
+
+---
+
+## M22 — Cloud deployment
+
+Opened 2026-12-22 with its first part, the game sandbox: the owner accepted
+[ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md) after a prototype was measured. Every game is
+untrusted, official or not. The prototype is merged with Espresso still the default; the switch comes only after the
+same tests pass on separate machines. The deployment part (ADR-0021) is not designed yet.
+
+**No public upload opens in this milestone.** `IMP-M22-08` produces the review such a decision needs, not the decision.
+
+### IMP-M22-01 — ADR-0023 accepted, the corpus follows it
+
+- **Repo:** `turnbase`. Umbrella-only, nothing to bump.
+- **Depends on:** —
+- **Read first:** ADR-0023 *Affected documents*
+- **Satisfies:** —
+- **Done when:** ADR-0023 is `Accepted`; ADR-0001, 0005, 0006, 0018 and 0019 say what it replaces; every document under its
+  *Affected documents* describes both runtimes and which one is the default; `docs/specs/game-host/game-sandbox.md`
+  exists and is indexed; `check-corpus.py` is clean.
+
+### IMP-M22-02 — The gVisor sandbox runtime merged, Espresso still the default
+
+- **Repo:** `turnbase-game-host`, `turnbase-platform`
+- **Depends on:** `IMP-M22-01`
+- **Read first:** `docs/specs/game-host/game-sandbox.md`; ADR-0023
+- **Satisfies:** `platform-architecture.md` FR-CTX-001…012, FR-SEC-001, FR-SEC-005, FR-OBS-005 (when switched on)
+- **Done when:** with `turnbase.gamehost.runtime` unset the Game Host behaves as before and both repositories' suites pass;
+  with `sandbox`, `SandboxedGamesIT` passes against real gVisor in CI; CI builds the launcher image and Trivy finds no
+  CRITICAL in it; `docker-compose.sandbox.yml` starts the stack in sandbox mode with its alerts and dashboard; both
+  refs are bumped.
+
+### IMP-M22-03 — Fewer launcher privileges
+
+The launcher is the one component whose compromise matters, and today it runs with six capabilities and with seccomp and
+AppArmor off.
+
+- **Repo:** `turnbase-game-host`, `turnbase-platform`
+- **Depends on:** `IMP-M22-02`
+- **Read first:** `docs/specs/game-host/game-sandbox.md` §4, §11; `turnbase-game-host/sandbox/README.md`
+- **Satisfies:** `platform-architecture.md` FR-SEC-005
+- **Done when:** the launcher runs under a seccomp profile and an AppArmor profile committed in the repository instead of
+  `unconfined`; each capability still granted has a sentence saying what fails without it, found by removing it;
+  `SandboxedGamesIT` runs with exactly the privileges compose gives and passes; the image holds only what the launcher
+  runs (at the merge Trivy listed 0 CRITICAL and 99 HIGH, most of them in gVisor's containerd shim and checkpoint helper,
+  its Go standard library, and Debian's `login`, `mount` and `util-linux`) and what remains is listed with the reason;
+  `game-sandbox.md` §4 lists the result.
+
+### IMP-M22-04 — A shorter handler limit, and a bound on threads slow games hold
+
+A handler may take 30 s and holds a Game Host thread for all of it, so a few hostile rooms could occupy the threads that
+serve honest ones. Honest moves answer in milliseconds (7 Wonders Duel: 76 ms at most over 67 moves).
+
+- **Repo:** `turnbase-game-host`, `turnbase`
+- **Depends on:** `IMP-M22-02`
+- **Read first:** `docs/specs/game-host/game-sandbox.md` §6, §7; `docs/specs/game-host/game-host-internals.md` §6.2, §12;
+  `docs/requirements/game-contracts.md` NFR-REL-002; `docs/specs/internal-grpc/orchestration-gamehost-protocol.md`
+- **Satisfies:** `game-contracts.md` NFR-REL-002 (amended by this item), `platform-architecture.md` FR-CTX-008
+- **Done when:** the default handler timeout is about 5 s, amended in the requirement and in every document that repeats 30 s,
+  with the platform's gRPC deadline still longer than it; a test with more hanging rooms than the bound shows a move
+  in an honest room answered within one second.
+
+### IMP-M22-05 — The sandbox on Kubernetes and on separate machines, measured
+
+- **Repo:** `turnbase-platform`, `turnbase-game-host`
+- **Depends on:** `IMP-M22-03`, `IMP-M22-04`
+- **Read first:** `docs/specs/game-host/game-sandbox.md`; ADR-0021; ADR-0023; `docs/specs/deployment/load-testing.md` §3.4
+- **Satisfies:** `platform-architecture.md` FR-CTX-001, FR-SEC-001
+- **Environment:** the M22 cloud environment. It does not exist until the deployment items are
+  registered and built; add the one that creates it to *Depends on* when it is.
+- **Done when:** CI publishes `turnbase-game-sandbox` to GHCR; the Helm chart can run the launcher beside each Game Host, on
+  machines that run neither the platform nor its databases; the start-time, move-time and hostile-game measurements of
+  ADR-0023 are repeated there and recorded, with several games exhausting CPU and memory at the same time while honest
+  rooms are measured; every start is under 10 s.
+
+### IMP-M22-06 — gVisor's own metrics and runtime monitoring
+
+Today a forbidden call is known from the exit code only: that it happened, not which call.
+
+- **Repo:** `turnbase-game-host`, `turnbase-platform`
+- **Depends on:** `IMP-M22-02`
+- **Read first:** `docs/specs/game-host/game-sandbox.md` §8; `docs/specs/deployment/observability.md` §5, §6, §7
+- **Satisfies:** `platform-architecture.md` FR-OBS-003, FR-OBS-005
+- **Done when:** memory and CPU per sandbox are in Prometheus, taken from outside the sandbox; an alert on a forbidden call
+  names the call and the game; the launcher still has no network.
+
+### IMP-M22-07 — The sandbox is the default, Espresso is removed
+
+- **Repo:** `turnbase-game-host`, `turnbase-platform`, `turnbase`
+- **Depends on:** `IMP-M22-05`, `IMP-M22-06`
+- **Read first:** `docs/specs/game-host/game-sandbox.md`; `docs/specs/game-host/game-host-internals.md`; ADR-0018; ADR-0019
+- **Satisfies:** `platform-architecture.md` FR-CTX-001…012
+- **Done when:** the Game Host starts games in sandboxes with no configuration, in compose, Helm and the e2e suite; the
+  Espresso and polyglot dependencies, the guest bridge, the boot watchdog, the warm-up and their settings are gone, and
+  the image runs on a stock Java 21; the documents describe one runtime; the e2e suite passes.
+
+### IMP-M22-08 — An independent security review
+
+- **Repo:** `turnbase`. Umbrella-only, nothing to bump.
+- **Depends on:** `IMP-M22-07`
+- **Read first:** ADR-0023; `docs/specs/game-host/game-sandbox.md`; `docs/specs/manifest/bundle-format.md` §1.1
+- **Satisfies:** `platform-architecture.md` FR-SEC-001
+- **Done when:** someone who built none of it has reviewed the launcher, the pipe, the reply checks, the Game Host, and side
+  channels between sandboxes; the report is under `docs/reviews/`, every finding fixed or registered as an item; the
+  owner has what they need to decide on public uploads, and that decision is recorded either way.
 
 ---
 

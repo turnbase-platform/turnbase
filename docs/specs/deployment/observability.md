@@ -56,6 +56,8 @@ scrape_configs:
   - job_name: gamehost
     metrics_path: /actuator/prometheus
     static_configs: [{ targets: ['gamehost:8081'] }]
+  - job_name: promtail                         # one counter only: how sandboxes ended (§7)
+    static_configs: [{ targets: ['promtail:9080'] }]
 ```
 
 Under Kubernetes the Helm chart's Prometheus uses the same two jobs with the chart's Service DNS names
@@ -306,7 +308,8 @@ deploy/compose/grafana/
     ├── platform-overview.json       # FR-MET-001/002/003
     ├── jvm-and-database.json        # FR-MET-004/006
     ├── redis-by-concern.json        # FR-MET-005
-    └── room-lifecycle.json          # FR-JOB-011 duty counters, teardown backlog
+    ├── room-lifecycle.json          # FR-JOB-011 duty counters, teardown backlog
+    └── game-sandboxes.json          # game-sandbox.md §8: live, start time, how each ended
 ```
 
 ```yaml
@@ -345,6 +348,10 @@ Rules in Prometheus, notification in Alertmanager — a tenth long-running conta
 | `DbPoolSaturated` | `hikaricp_connections_active / hikaricp_connections_max` > 0.8 | 2m | FR-ALERT-004 |
 | `ReconciliationRepairsPersist` | repairs applied on > 3 consecutive runs, **or** a room detected-but-unrepaired > 10m | — | FR-ALERT-006 |
 | `TeardownOwed` | `turnbase_teardown_owed_age_seconds` > 900 | — | FR-ALERT-007 |
+| `GameMadeForbiddenCall` (critical) | launcher saw a sandbox end with `forbidden-syscall` | — | `platform-architecture.md` FR-OBS-005 |
+| `GameSentMalformedReply` (critical) | `turnbase_sandbox_closed_total{reason="MALFORMED_REPLY"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
+| `GameHitItsLimits` (warning) | launcher saw `limit-exceeded` or `exit-3` (heap full) | — | `platform-architecture.md` FR-OBS-005 |
+| `GamesHanging` (warning) | `turnbase_sandbox_closed_total{reason="TIMEOUT"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
 
 `DbPoolSaturated` fires at 16 of 20 connections (`local-environment.md` §7.9), which is worth knowing
 before tuning either number.
@@ -378,6 +385,9 @@ one environment variable.
 - **No tail-based sampling.** §4.
 - **No log-based metrics.** Deriving a counter from a Loki query is slower and less reliable than a
   Micrometer counter, and the temptation only arises when someone forgot to add the metric.
+  **One exception:** `turnbase_launcher_sandbox_ended_total`, which Promtail counts from the sandbox launcher's log. The
+  launcher holds privileges and therefore has no network, so nothing can scrape it, and its log is the only account of
+  a sandbox's end that the game cannot influence ([`../game-host/game-sandbox.md`](../game-host/game-sandbox.md) §8).
 - **No profiling (Pyroscope) and no synthetic monitoring.** Neither is named by a requirement.
 
 ---

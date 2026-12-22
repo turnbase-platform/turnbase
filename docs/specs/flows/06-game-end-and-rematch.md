@@ -12,7 +12,7 @@ the interesting part.
 
 | # | Component | Action |
 |---|---|---|
-| 1 | Espresso | `onAction` returns effects ending with `game_over` |
+| 1 | Game code | `onAction` returns effects ending with `game_over` |
 | 2 | Game Host | Serializes: opaque results payload for the game FE, **structured outcome** for the platform |
 | 3 | Orchestration | Processes effects **in order** (`FR-RESP-004`); anything after `game_over` in the same list is processed before the session terminates (`FR-EFF-006`) |
 | 4 | Orchestration | Second `game_over` in a later response → **ignored** (`FR-EFF-007`) |
@@ -144,7 +144,7 @@ Alice presses **Start Game** again ~4 seconds later. The Game Host is restarting
 | 5 | The reconcile sweep re-drives session-1's teardown until the Game Host confirms it |
 
 **This is the scenario that forced the teardown table to be session-keyed.** A `teardown_owed`
-boolean on `room` would have been cleared or overwritten by step 4, and session-1's Espresso context
+boolean on `room` would have been cleared or overwritten by step 4, and session-1's game runtime
 would be pinned for the life of the Game Host process — the exact leak ADR-0010 exists to prevent,
 reintroduced by the most ordinary user action in the platform.
 

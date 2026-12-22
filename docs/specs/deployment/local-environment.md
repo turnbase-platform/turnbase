@@ -184,7 +184,7 @@ RDB snapshot" to "the last second", for one line of configuration.
 |---|---|---|---|
 | 1 | Postgres, Redis, MinIO | `pg_isready` / `PING` / `mc ready` | everything |
 | 2 | Platform Monolith | Flyway complete, Postgres pool live, Redis reachable with the right eviction policy, `platform:sentinel` written | Game Host registration; all client traffic |
-| 3 | Game Host | Espresso context factory warm, Redis reachable, artifact store reachable, `Register` acknowledged by the monolith | game *sessions* only |
+| 3 | Game Host | game runtime ready (Espresso context factory, or the sandbox launcher's socket healthy), Redis reachable, artifact store reachable, `Register` acknowledged by the monolith | game *sessions* only |
 | 4 | Prometheus, Loki, Tempo, Grafana, Promtail, Alertmanager | own probes | nothing |
 
 ### The monolith's readiness must not depend on the Game Host
@@ -485,7 +485,7 @@ without tripping a migration checksum.
 | Users | `alice`, `bob`, `carol`, `dave` — password `password`; `alice`↔`bob` friends, `carol`→`alice` request pending |
 | Games | The official games, `badge = 'OFFICIAL'`, `owner_user_id = NULL`, one `ACTIVE` version each with a real bundle in MinIO — one game per `<gameId>.zip` in `turnbase.seed.bundles-dir`, below |
 | Rooms | None. A room is cheap to create through the UI, and a seeded room in `LOBBY` would be collected by the idle sweep 30 minutes later, which reads in the logs like a defect |
-| Notifications | One of each type in §3 of [`../platform/data-model-notifications.md`](../platform/data-model-notifications.md) **except `ROOM_INVITATION`, `GAME_APPROVED`, `GAME_REJECTED` and `BUNDLE_VALIDATION_COMPLETE`**. `ROOM_INVITATION`'s subject is a `room_invitation` row, and `room_invitation.room_id` is a `NOT NULL` foreign key to `room`, which the row above deliberately seeds none of; manufacturing one anyway would need either a live `LOBBY` room (the exact idle-sweep outcome the row above avoids) or a `CLOSED` one carrying a still-pending invitation, a combination the running system can never produce itself — `room_invitation` rows are deleted at closure (`data-model-notifications.md` §6, FR-INV-008). `GAME_APPROVED`/`GAME_REJECTED` can only be produced by [`../api-design/admin-rest-api.md`](../api-design/admin-rest-api.md) §5.3/§5.4 deciding an open `game_review` row, and nothing in the platform ever inserts one — that row comes from FR-PRV-004 (`admin-tooling.md`, the game owner's submit-for-review action), which `admin-rest-api.md` §7 explicitly disclaims building and which no work item has yet claimed. `BUNDLE_VALIDATION_COMPLETE` goes to the *uploader* (`file-uploads.md`), and the only uploader in v1 is the admin listener — ADR-0006 makes user uploads a post-MVP path — which has no user to notify; no code path produces the type today either, so a seeded one would be state the running system cannot reach (`IMP-GATE-72`). The remaining four (`FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`, `FRIEND_REQUEST_DECLINED`, `FRIEND_ADDED`) are enough for the center to not be empty on first login, and are seeded as one story: `carol`'s pending request to `alice` (`FRIEND_REQUEST`, subject = that request); `bob`'s accepted request to `alice` (`FRIEND_REQUEST_ACCEPTED` to `bob`, `FRIEND_ADDED` to `alice`); `dave`'s request to `alice`, declined (`FRIEND_REQUEST_DECLINED` to `dave`), which leaves nothing but its notification. Payloads are `{userId, username}` of the *other* party, as `social.SocialRepository` writes them; `GAME_APPROVED`/`GAME_REJECTED` seeding belongs with whichever item builds FR-PRV-004 and the review queue it feeds |
+| Notifications | One of each type in §3 of [`../platform/data-model-notifications.md`](../platform/data-model-notifications.md) **except `ROOM_INVITATION`, `GAME_APPROVED`, `GAME_REJECTED` and `BUNDLE_VALIDATION_COMPLETE`**. `ROOM_INVITATION`'s subject is a `room_invitation` row, and `room_invitation.room_id` is a `NOT NULL` foreign key to `room`, which the row above deliberately seeds none of; manufacturing one anyway would need either a live `LOBBY` room (the exact idle-sweep outcome the row above avoids) or a `CLOSED` one carrying a still-pending invitation, a combination the running system can never produce itself — `room_invitation` rows are deleted at closure (`data-model-notifications.md` §6, FR-INV-008). `GAME_APPROVED`/`GAME_REJECTED` can only be produced by [`../api-design/admin-rest-api.md`](../api-design/admin-rest-api.md) §5.3/§5.4 deciding an open `game_review` row, and nothing in the platform ever inserts one — that row comes from FR-PRV-004 (`admin-tooling.md`, the game owner's submit-for-review action), which `admin-rest-api.md` §7 explicitly disclaims building and which no work item has yet claimed. `BUNDLE_VALIDATION_COMPLETE` goes to the *uploader* (`file-uploads.md`), and the only uploader in v1 is the admin listener — user uploads are not open yet (`bundle-format.md` §1.1) — which has no user to notify; no code path produces the type today either, so a seeded one would be state the running system cannot reach (`IMP-GATE-72`). The remaining four (`FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`, `FRIEND_REQUEST_DECLINED`, `FRIEND_ADDED`) are enough for the center to not be empty on first login, and are seeded as one story: `carol`'s pending request to `alice` (`FRIEND_REQUEST`, subject = that request); `bob`'s accepted request to `alice` (`FRIEND_REQUEST_ACCEPTED` to `bob`, `FRIEND_ADDED` to `alice`); `dave`'s request to `alice`, declined (`FRIEND_REQUEST_DECLINED` to `dave`), which leaves nothing but its notification. Payloads are `{userId, username}` of the *other* party, as `social.SocialRepository` writes them; `GAME_APPROVED`/`GAME_REJECTED` seeding belongs with whichever item builds FR-PRV-004 and the review queue it feeds |
 
 ```bash
 make reset-db     # drop schema, re-migrate, re-seed
@@ -704,6 +704,9 @@ asserts the difference at startup and refuses to boot if it does not hold.
 | Property | Default | Env | Source |
 |---|---|---|---|
 | `turnbase.gamehost.grpc.port` | `9090` | `TURNBASE_GAMEHOST_GRPC_PORT` | IMP-GATE-17 |
+| `turnbase.gamehost.runtime` | `espresso` | `TURNBASE_GAMEHOST_RUNTIME` | what runs games: `espresso`, or `sandbox` for a gVisor sandbox per room (ADR-0023, `game-sandbox.md` §9). `IMP-M22-07` changes the default |
+| `turnbase.gamehost.sandbox.socket` | `/run/turnbase-sandbox/launcher.sock` | `TURNBASE_GAMEHOST_SANDBOX_SOCKET` | the launcher's Unix socket; used with `runtime=sandbox` only |
+| `turnbase.gamehost.sandbox.start-timeout` | `10s` | `TURNBASE_GAMEHOST_SANDBOX_START_TIMEOUT` | longest a sandbox may take to answer after it was asked for |
 | `turnbase.gamehost.handler-timeout` | `30s` | `TURNBASE_GAMEHOST_HANDLER_TIMEOUT` | FR-CTX-008 |
 | `turnbase.gamehost.boot-timeout` | `20s` | `TURNBASE_GAMEHOST_BOOT_TIMEOUT` | longest a guest-JVM boot (warm-up or a new context) may run before the host declares itself wedged, deregisters and exits with code 70; `0` disables. `game-host-internals.md` §11, [ADR-0018](../../decisions/0018-game-start-resilience.md). Compose runs the service with `restart: unless-stopped` so the exit is followed by a fresh boot. The image's `docker/supervise.sh` entrypoint additionally kills, and respawns in place, a JVM that stops answering `/actuator/health/liveness` (`TURNBASE_SUPERVISOR_GRACE` 45 s, `TURNBASE_SUPERVISOR_FAILURES` 4, `TURNBASE_SUPERVISOR_PIDFILE` `/tmp/jvm.pid`, `TURNBASE_SUPERVISOR_MARKER` `/tmp/turnbase-wedged`, `TURNBASE_SUPERVISOR_MAX_DEATHS` 5, `TURNBASE_SUPERVISOR_WINDOW` 600 s) |
 | `turnbase.gamehost.max-concurrent-boots` | `2` | `TURNBASE_GAMEHOST_MAX_CONCURRENT_BOOTS` | most guest-JVM boots that run at once; further boots queue, fairly, and their `boot-timeout` starts when they get a permit, not when they queue (at least `1`). `game-host-internals.md` §6.1 |
@@ -723,6 +726,16 @@ asserts the difference at startup and refuses to boot if it does not hold.
 | `turnbase.gamehost.sdk-jar-path` | `/opt/turnbase/guest-bridge.jar` | `TURNBASE_GAMEHOST_SDK_JAR_PATH` | game-host-internals §4.2 |
 | `turnbase.gamehost.artifact-cache-dir` | `/var/lib/turnbase/game-host/artifact-cache` | `TURNBASE_GAMEHOST_ARTIFACT_CACHE_DIR` | FR-LOAD-003 |
 | `turnbase.gamehost.artifact-cache-size-limit` | `512MB` | `TURNBASE_GAMEHOST_ARTIFACT_CACHE_SIZE_LIMIT` | FR-LOAD-004 |
+
+**The sandbox launcher** (`turnbase/game-sandbox`) is a thirteenth container, present only with the overlay
+`deploy/compose/docker-compose.sandbox.yml`, which also sets `TURNBASE_GAMEHOST_RUNTIME=sandbox`. The overlay needs
+Docker 28 or later (`writable-cgroups`) on x86-64. The launcher reads three variables:
+
+| Env | Default | Meaning |
+|---|---|---|
+| `SANDBOX_SOCKET` | `/run/turnbase-sandbox/launcher.sock` | where it listens |
+| `SANDBOX_POOL_SIZE` | `2` (compose: `TURNBASE_SANDBOX_POOL_SIZE`) | blank sandboxes kept ready for the next game |
+| `SANDBOX_MAX` | `16` | most sandboxes at once, the ready ones included |
 
 The heartbeat interval and lease TTL are **not** configured on the Game Host: they are handed to it
 in `RegisterResponse`, so the monolith owns both sides of the liveness contract and they cannot be
@@ -944,8 +957,9 @@ if the platform start is ever on a request path (scale-to-zero).
 - **No HPA.** `FR-SCALE-*` is post-MVP (ADR-0001 §5). The chart has a template for it, disabled.
 - **No cloud manifests.** ADR-0001 §4. The Helm chart's values are the seam: a cloud deployment
   changes `values-*.yaml`, not templates.
-- **No gVisor / `runsc` runtime class.** ADR-0001 §3 — unavailable on Docker Desktop/WSL2, re-scoped
-  to production-only hardening.
+- **No gVisor `RuntimeClass`, and no sandbox launcher in the Helm chart yet.** gVisor runs inside the launcher's
+  container (§7.8), so the cluster needs no runtime class. Kubernetes support is `IMP-M22-05`; until then the chart
+  runs Espresso.
 - **No separate Redis instances per concern.** `platform-operations.md` OQ-001 resolved this: one
   instance for game state, leases, rate limits and caching. ADR-0008's note about "a dedicated logical
   database for ownership keys" is the escalation if `noeviction` ever has to be relaxed.

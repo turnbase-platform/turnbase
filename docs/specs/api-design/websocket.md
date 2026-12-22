@@ -259,8 +259,8 @@ An opaque game payload from a `broadcast`, `send_to_player`, or `send_to_team` e
 ```
 
 **Every effect address is validated against session membership at fan-out, before delivery.** An
-effect's destination is chosen by *game code*, and game code is untrusted (ADR-0006 makes the MVP's
-games first-party; the contract is written for the general case). Before dispatching:
+effect's destination is chosen by *game code*, and game code is untrusted, official or not
+(ADR-0023). Before dispatching:
 
 | Effect | Check | On failure |
 |---|---|---|

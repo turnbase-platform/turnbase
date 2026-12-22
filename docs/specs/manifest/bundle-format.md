@@ -27,11 +27,11 @@ NFR-UPLOAD-001/002, FR-GDK-016, `game-contracts.md` NFR-SIZE-001; `game-catalog.
 | [`../game-frontend/game-asset-serving.md`](../game-frontend/game-asset-serving.md) §4–5 | the `/g/{gameId}/{version}/` tree, its caching and its CSP — the shape this pipeline must produce |
 | [`../game-host/game-host-internals.md`](../game-host/game-host-internals.md) §3, §5, §7 | the guest bridge, the shared serialization engine, and how the backend JAR is fetched |
 | [`../api-design/error-handling.md`](../api-design/error-handling.md) | the `422` bundle-validation error shape |
-| [ADR-0006](../../decisions/0006-game-trust-model-java-official-only.md) | `runtime: "jvm"` is official-only for the MVP |
+| [ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md) | no game is trusted; `runtime: "jvm"` stays official-only until the sandbox is the default and reviewed |
 
 ---
 
-## 1. Scope, and what ADR-0006 does to it
+## 1. Scope, and who may upload today
 
 **In scope:** the archive format and its reader; the ordered validation pipeline and its error
 identifiers; the static serializability analysis; unpacking, publication and activation; the GDK API
@@ -44,14 +44,15 @@ test harness's UX (planned harness spec).
 
 ### 1.1 The MVP exercises the official path only
 
-ADR-0006 makes `runtime: "jvm"` — the only runtime that exists — **official-only**, and the ADR's own
-consequences list says this "likely removes the untrusted bundle/upload-pipeline spec from MVP
-scope." It does not, and the distinction matters: what ADR-0006 removes is the *untrusted actor*, not
-the *pipeline*. Official games are still archives, still carry manifests, still declare entry points,
-still need unpacking into `/g/{gameId}/{version}/`, and still need a version to become `ACTIVE`
-exactly once. Every stage below runs for an official upload. What does not run in the MVP is any
-stage whose *only* purpose is to defend against a hostile uploader — and there is exactly one such
-stage, §3.2's `bundle.runtime.trust`, which for the MVP is the gate that rejects everything else.
+`runtime: "jvm"` — the only runtime that exists — is **official-only for now**. ADR-0006 decided
+that because Espresso could not isolate untrusted Java. ADR-0023 replaces the reasoning (every game
+is untrusted and gets a gVisor sandbox of its own) but **keeps the gate closed** until that sandbox
+is the default (`IMP-M22-07`) and has had an independent review (`IMP-M22-08`). Opening uploads is a
+separate decision after that. The gate removes the *untrusted uploader*, not the *pipeline*:
+official games are still archives, still carry manifests, still declare entry points, still need
+unpacking into `/g/{gameId}/{version}/`, and still need a version to become `ACTIVE` exactly once.
+Every stage below runs for an official upload. Exactly one stage exists only for the gate: §3.2's
+`bundle.runtime.trust`, which rejects everything else.
 
 So the pipeline is specified in full and **exercised in full**, with one honest caveat: the checks
 that matter against an adversary (the archive rules of §2, the GDK-class check, the class-file
@@ -60,7 +61,7 @@ a packaging mistake; nobody has yet tried to defeat them. That is a reason to wr
 review them again before community uploads open, not a reason to defer them — a validator retrofitted
 onto a live pipeline is a validator that starts by grandfathering everything already stored.
 
-**The enforcement point ADR-0006 asks for is §3.2 stage E4.** A bundle whose manifest declares
+**The gate is enforced in §3.2 stage E4.** A bundle whose manifest declares
 `runtime: "jvm"` is accepted only when the upload arrived on the admin path (`admin-tooling.md`
 FR-ADM-001's localhost-bound Basic-auth port) and the target game is `badge = 'OFFICIAL'` with
 `owner_user_id IS NULL`. This has to be a pipeline stage rather than an endpoint-level rule because
@@ -256,7 +257,7 @@ dotted paths, matching the existing `manifest.version` / `backend.gdkClasses` ex
 | E1 | `bundle.paths.backend` | `backend.path` names an existing file entry | FR-UPLOAD-003 | fatal |
 | E2 | `bundle.paths.frontend` | `frontend.entryPoint` names an existing file entry | FR-UPLOAD-003 | fatal |
 | E3 | `bundle.paths.infoDoc` | when `infoDoc` is declared, it names an existing file entry ≤ 1 MiB | FR-MANIFEST-007, §9 | fatal |
-| E4 | `bundle.runtime.trust` | `runtime: "jvm"` arrived on the official path (§1.1) | ADR-0006 | fatal |
+| E4 | `bundle.runtime.trust` | `runtime: "jvm"` arrived on the official path (§1.1) | ADR-0023 | fatal |
 | E5 | `manifest.gdkApiVersion` | within the platform's supported range | GAME-I7, NFR-COMPAT-001 | fatal — §6 |
 | E6 | `frontend.entryType` | `frontend.entryPoint` ends in `.js` or `.mjs`, and the frontend tree contains no `.html` | CON-006 | **warning** |
 
@@ -407,23 +408,22 @@ graph, checking each node against the capability set of the **shared serializati
 All of these report under `state.serializable`, one entry per offending type, naming the field path
 (`GuessState.board.pieces[key]`).
 
-### 4.5 Why not execute in a throwaway Espresso context
+### 4.5 Why not execute the game at upload
 
-ADR-0006 makes the MVP's Java trusted, so the *safety* objection to executing `onInit` at upload is
-weak today. Three other objections are not.
+Today every upload is official, so the *safety* objection to executing `onInit` in the monolith looks
+weak. It is not, and there are three others.
 
 **The safety is temporary and the code is permanent.** A validator that executes game code, gated on
-"ADR-0006 says this is trusted", is a code-execution primitive sitting one configuration flag away
-from the untrusted upload path that ADR-0006 explicitly plans to open. That is GRMP-F5 with a
+"only official games are uploaded today", is a code-execution primitive sitting one configuration flag
+away from the public upload path. That is GRMP-F5 with a
 different variable name: a `?? 'TRUSTED'` fallback that silently loaded untrusted code. The way to
 fail closed, as `game-asset-serving.md` §9.3 puts it, is to have no branch that can fail open. Adding
 the executor post-MVP is a change; removing one is a migration.
 
-**The cost is a second Game Host inside the monolith.** Executing `onInit` needs an Espresso context,
-which needs the guest JDK 21 image, the guest bridge JAR and the context-builder configuration —
-i.e. `game-host-internals.md` §4.2 and §7 re-embedded in a different deployable. Against
-NFR-UPLOAD-001's 30 s budget the seconds are affordable; duplicating another service's guest stack to
-spend them is not.
+**The cost is a second Game Host inside the monolith.** Executing `onInit` safely needs a sandbox,
+which needs the launcher, its privileges and the pipe protocol of `game-sandbox.md` attached to the
+service that holds the database credentials. Against NFR-UPLOAD-001's 30 s budget the seconds are
+affordable; giving the monolith a way to run game code is not.
 
 **It buys less than it looks.** `onInit` needs an `InitContext` — a roster and materialized
 parameters (FR-GDK-004). The pipeline would have to synthesize a roster, choosing arbitrarily among
@@ -431,7 +431,7 @@ the manifest's team templates, and would exercise the one initial state that cho
 whose state acquires its interesting shape on move 40 — the `Map<Position, Piece>` only becomes
 non-empty after the first placement — is not covered at all. And the check would then have to be
 *fatal* on a synthesized input the developer never wrote, or *non-fatal*, in which case it has
-purchased an Espresso embedding to print a warning.
+purchased a game runtime to print a warning.
 
 **The post-MVP answer is the same, and more so.** Untrusted uploads make execution strictly worse.
 What changes post-MVP is only that the platform can no longer assume the developer ran the harness —
@@ -589,7 +589,7 @@ One transaction, taking the row lock on `game`, doing all of:
 
 The badge rule is narrower than FR-GAME-014's text and it has to be. FR-GAME-014 says a new version
 "clears Verified"; `data-model-catalog.md`'s traceability compresses that to "badge reset at
-activation". Applied literally to an Official game — which under ADR-0006 is *every* game in the MVP
+activation". Applied literally to an Official game — which today (§1.1) is *every* game
 — setting `badge = 'UNVERIFIED'` violates `game_official_ownerless_ck`, whose equivalence requires
 `badge = 'OFFICIAL'` exactly when `owner_user_id IS NULL`. The transaction aborts and no official game
 can ever be updated. Verified is a thing only a community game has; clearing it is a no-op everywhere
@@ -677,7 +677,7 @@ game. This is the right place because it is the last point at which a human can 
 useful. The alternative — letting the room open and failing at `CreateSession` — surfaces as
 `CODE_LOAD_ERROR` after players have gathered and configured teams.
 
-**In-progress sessions are not touched.** Their Espresso context is already built against the GDK the
+**In-progress sessions are not touched.** Their game code is already loaded against the GDK the
 Game Host was running when it started, and `TerminateSession`-ing live games because of a
 configuration change is a worse outcome than letting them finish. A rolling upgrade replaces the Game
 Host pod, which fails those sessions anyway through the ordinary crash path
@@ -827,7 +827,7 @@ here** — every one needs an edit to a document this spec does not own.
 clears Verified on new-version upload; `data-model-catalog.md`'s traceability renders it "badge reset
 at activation"; `file-uploads.md` step 3.6 says activation "clears `Verified` status" unconditionally.
 For an Official game, `owner_user_id IS NULL`, and `game_official_ownerless_ck` is an *equivalence*, so
-writing `badge = 'UNVERIFIED'` aborts the transaction. Under ADR-0006 every MVP game is Official, so
+writing `badge = 'UNVERIFIED'` aborts the transaction. Today (§1.1) every game is Official, so
 the first update of any official game fails. **Assumed resolution:** the badge transition is
 `VERIFIED → UNVERIFIED` only (§5.4).
 
@@ -901,8 +901,8 @@ seeded `ACTIVE` version row. If that means writing a ZIP and inserting a row, th
 ## 10. What is deliberately absent
 
 - **No malware or virus scanning.** It would be security theatre against a JAR that is *designed* to
-  run arbitrary code, and ADR-0006 already answers the trust question by not accepting untrusted
-  backends at all. When community uploads open, dependency scanning of the fat JAR (Trivy is already
+  run arbitrary code. ADR-0023 answers the trust question by trusting no backend and running each one
+  in a sandbox. When community uploads open, dependency scanning of the fat JAR (Trivy is already
   in the CI checklist) is the useful control, not signature matching.
 - **No bundle signing or provenance.** There are no developer signing keys, and inventing a PKI to
   authenticate an upload that already arrived over an authenticated session buys nothing.
@@ -976,6 +976,6 @@ seeded `ACTIVE` version row. If that means writing a ZIP and inserting a row, th
 | FR-ASSET-007 (version pinning) | §5.3 |
 | CON-006 (no HTML in bundle) | §2.1, stage E6 |
 | CON-007 (Java 21 target) | stage F2 |
-| ADR-0006 (official-only `jvm`) | §1.1, stage E4 |
+| ADR-0006, ADR-0023 (official-only `jvm` until the sandbox is reviewed) | §1.1, stage E4 |
 | GRMP-F4 (round-trip validation) | §4 |
 | GRMP-F6 (per-environment configuration) | §8 |

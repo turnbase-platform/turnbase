@@ -1,6 +1,7 @@
 # ADR-0019: All guest contexts share one Espresso engine
 
 - **Status:** Accepted
+- **Superseded by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md). It applies while Espresso is the default, until `IMP-M22-07`
 - **Date:** 2026-10-19
 - **Deciders:** Project owner (acceptance rule, `IMP-M16-05`)
 - **Amends:** `../specs/game-host/game-host-internals.md` §4.2 (context-builder configuration), §6.1, §18

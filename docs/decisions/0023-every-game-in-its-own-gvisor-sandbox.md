@@ -1,14 +1,19 @@
 # ADR-0023: Every game is untrusted and runs in its own gVisor sandbox
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Deciders:** Project owner
-- **Would supersede:** [ADR-0006](0006-game-trust-model-java-official-only.md) §1–4 (official games are trusted),
+- **Supersedes:** [ADR-0006](0006-game-trust-model-java-official-only.md) §1–4 (official games are trusted),
   [ADR-0005](0005-game-sandbox-espresso-spike.md) (Espresso as the runtime),
   [ADR-0019](0019-shared-espresso-engine.md) (shared engine), and the gVisor deferral in
   [ADR-0001](0001-local-first-mvp-platform.md) §3
-- **Would amend:** [ADR-0018](0018-game-start-resilience.md) §2 (the wedge supervisor loses its main reason)
-- **Prototype:** local branches `feat/gvisor-sandbox` in `turnbase-game-host` and `turnbase-platform`, not merged
+- **Amends:** [ADR-0018](0018-game-start-resilience.md) §2 (the wedge supervisor loses its main reason)
+- **Executed by:** milestone **M22** in [`registry.md`](../implementation/registry.md) (`IMP-M22-01…08`)
+- **Designed in:** [`game-sandbox.md`](../specs/game-host/game-sandbox.md)
+
+> **Accepted is not the same as switched on.** The sandbox runtime is in the Game Host, but Espresso stays the
+> default until `IMP-M22-07`, after the sandbox has passed the same tests in the deployed environment
+> (`IMP-M22-05`). Until then a default installation still runs official games in Espresso, and uploads stay closed.
 
 ## Context
 
@@ -34,7 +39,8 @@ holds: the prototype runs there with gVisor's `systrap` platform, which needs no
 3. **There is nothing in it to steal or reach.** No network, no credentials, no writable disk, no other room. Its only
    connection is one pipe to the Game Host. It has hard limits: 384 MB of memory, 1 CPU, 256 threads. System
    calls no game needs, such as starting a process, end the sandbox.
-4. **Every reply is hostile.** The Game Host checks size, format, timing and recipients before acting on one.
+4. **Every reply is hostile.** The Game Host checks size, format and timing, and the platform checks
+   the recipients, before either acts on one.
 5. **Only a small launcher may create sandboxes.** It is a separate container without network or credentials.
    The Game Host asks it over one Unix socket and has no privileges of its own.
 6. **Fail closed.** If the launcher or gVisor is missing, no game starts. There is no fallback to Espresso.
@@ -105,19 +111,18 @@ database connection, the room lock and the platform's deadline sweep. The platfo
 - Espresso, its boot watchdog and the GraalVM base image can be removed, but only after this path has run in the
   deployed environment.
 
-## Proposed work
+## Work
 
-Registered as `IMP-*` items only if this record is accepted.
-
-1. Amend the documents below.
-2. Bring the two prototype branches to production quality and merge them, with Espresso still the default.
-3. Reduce the launcher's privileges: fewer capabilities, and seccomp and AppArmor profiles of its own.
-4. Shorten the 30 s handler limit (about 5 s is suggested) and bound how many Game Host threads slow games can hold.
-5. Connect gVisor's metrics and runtime monitoring feed.
-6. Run it in the M22 environment on separate machines, and repeat the start and attack measurements there, including
-   simultaneous attacks.
-7. Make the sandbox the default and remove Espresso.
-8. Have the design reviewed independently. Only then consider opening uploads.
+| Step | Item |
+|---|---|
+| Amend the documents below | `IMP-M22-01` |
+| Bring the prototype to production quality and merge it, Espresso still the default | `IMP-M22-02` |
+| Reduce the launcher's privileges: fewer capabilities, seccomp and AppArmor profiles of its own | `IMP-M22-03` |
+| Shorten the 30 s handler limit and bound how many Game Host threads slow games can hold | `IMP-M22-04` |
+| Run it in the M22 environment on separate machines and repeat the start and attack measurements there, including simultaneous attacks | `IMP-M22-05` |
+| Connect gVisor's metrics and runtime monitoring feed | `IMP-M22-06` |
+| Make the sandbox the default and remove Espresso | `IMP-M22-07` |
+| Have the design reviewed independently; only then consider opening uploads | `IMP-M22-08` |
 
 ## Affected documents
 

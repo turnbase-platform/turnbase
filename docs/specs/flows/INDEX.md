@@ -10,7 +10,7 @@ Every other document in `docs/specs/` is organised by **component**: the room pr
 protocol, the gRPC contract, the schema. That is the right organisation for maintaining a
 component and the wrong one for understanding a system, because no journey a user takes is confined
 to one of them. Starting a game touches a REST endpoint, two STOMP destinations, three tables, a
-Redis lease, a gRPC call and an Espresso context, and until this directory existed the only way to
+Redis lease, a gRPC call and a game sandbox, and until this directory existed the only way to
 know that was to hold six documents open at once.
 
 These are **documentation, not new design.** Where a step here disagrees with the component
@@ -23,7 +23,7 @@ the ordering, the handoffs, and the state each step leaves behind.
 |------|---------|
 | [01-arrival-and-account.md](01-arrival-and-account.md) | Unauthenticated arrival → "Play as Guest" → the landing that follows; and the same person registering later |
 | [02-room-to-game-start.md](02-room-to-game-start.md) | Create a room → a second player joins → team assignment → readiness → `START_GAME` |
-| [03-game-turn.md](03-game-turn.md) | One full turn: client action → WebSocket → Orchestration → sequence → gRPC → Espresso → effects → fan-out, including spectator filtering |
+| [03-game-turn.md](03-game-turn.md) | One full turn: client action → WebSocket → Orchestration → sequence → gRPC → game runtime → effects → fan-out, including spectator filtering |
 | [04-disconnect-and-return.md](04-disconnect-and-return.md) | Disconnect → grace period → reconnect; and the same trace ending in expiry |
 | [05-owner-loss-and-adoption.md](05-owner-loss-and-adoption.md) | The owning instance dies mid-game → adoption → clients reattach |
 | [06-game-end-and-rematch.md](06-game-end-and-rematch.md) | `game_over` → history and statistics → Lobby → rematch → teardown of the first session |

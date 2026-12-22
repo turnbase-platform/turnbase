@@ -179,7 +179,7 @@ manifest field, which makes it a bundle-format change —
 [`../manifest/bundle-format.md`](../manifest/bundle-format.md) §5.2 carries it, together with
 OQ-003 below.
 
-Combined with ADR-0006 (official games only for the MVP), the residual private-bundle exposure is
+While uploads are official-only (`bundle-format.md` §1.1), the residual private-bundle exposure is
 theoretical today and cheap to harden later (§12, OQ-002) without changing any contract here.
 
 ---

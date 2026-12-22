@@ -102,6 +102,9 @@ load generator**. Argon2id (m=19456 KiB, t=2) makes login and registration expen
 
 ### 3.4 Game Host execution model
 
+This describes the Espresso runtime that Phase A and B measured. The sandbox runtime (ADR-0023) has one process per
+room and no shared context; it is not load-tested yet (`IMP-M22-05`).
+
 - One Espresso context per `{gameId}:{gameVersion}` per host, shared by all of that host's sessions.
 - Each move arrives on its own gRPC thread; the only lock is per session (`SessionDispatcher.java`).
   [`game-host-internals.md`](../game-host/game-host-internals.md) §6.2 says sessions run concurrently in

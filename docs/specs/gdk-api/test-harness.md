@@ -22,7 +22,7 @@ platform, and those two pull in opposite directions:
 |---|---|
 | Speak the exact protocol of `../../requirements/game-contracts.md` | Reimplement the protocol. It shares the contract artifacts, or it drifts |
 | Validate with the same rules as upload (FR-HARNESS-002) | Fork the validator |
-| Run the game in an isolated context | Reproduce the Game Host's Espresso topology |
+| Run the game in an isolated context | Reproduce the Game Host's sandbox |
 | Be startable with no configuration | Require Docker, Redis, or a database |
 
 **The harness reuses three artifacts and reimplements nothing:** `manifest.schema.json`
@@ -50,23 +50,20 @@ not enforce, because it teaches the developer something false.
                                └────────────────────────────────────┘
 ```
 
-**One process, no Espresso, no gRPC, no Redis.** The game runs as an ordinary object in the harness's
+**One process, no sandbox, no gRPC, no Redis.** The game runs as an ordinary object in the harness's
 own JVM.
 
 That is a deliberate divergence from production and it is the harness's largest limitation, so it is
 stated plainly rather than buried: **the harness does not sandbox.**
 
-**Nor does the Game Host's context configuration, for most of what you might expect.** The ADR-0005
-spike ([results](../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md)) proved that
-`IOAccess.NONE` and `sandbox.MaxHeapMemory` do **not** interpose Espresso's native `java.io` and
-`java.net` — a guest read `/etc/passwd` and got it. Filesystem (FR-CTX-004), network (FR-CTX-005) and
-heap cap (FR-CTX-007) are enforced by the **container**, not the context
-(`../game-host/game-host-internals.md` **§4** — the isolation mapping; §7 is the guest classpath).
-What the context does block is `System.exit` (FR-CTX-006) and forced termination (FR-CTX-008).
+**On the platform every game will run in a gVisor sandbox** ([ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md),
+[`../game-host/game-sandbox.md`](../game-host/game-sandbox.md)) with no network, no writable disk, 384 MB of memory and
+one CPU, where starting a process gets the game killed. Until `IMP-M22-07` the default is still Espresso, which stops
+`System.exit` and little else: the container around it does the rest.
 
-The practical consequence for a game developer: **a game that reads a file may work locally, work in
-Docker Compose, and still be wrong.** Compose has no gVisor (ADR-0001) and the network denial is a
-Kubernetes `NetworkPolicy` that does not exist there. Do not treat "it ran" as "it is allowed" — the
+The practical consequence for a game developer: **a game that reads a file, opens a socket or starts a
+process may work in the harness and still be killed on the platform.** Do not treat "it ran" as "it is
+allowed" — the
 contract is `game-contracts.md` CON-005, not whatever your local stack happens to permit.
 
 This section says so at length because §1 makes truthfulness the harness's stated design constraint:

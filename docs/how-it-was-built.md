@@ -48,7 +48,7 @@ Nothing was coded until the design existed in writing, in four layers, each poin
    the Game Host, the SDK, the manifest, both frontends, deployment.
 3. **Decisions** ([`decisions/`](decisions/INDEX.md)): one ADR per cross-cutting choice and its reason, for example
    [0005](decisions/0005-game-sandbox-espresso-spike.md) (an Espresso spike gated the Game Host design) and
-   [0006](decisions/0006-game-trust-model-java-official-only.md) (only official games may ship Java backends).
+   [0023](decisions/0023-every-game-in-its-own-gvisor-sandbox.md) (which replaces it: every game untrusted, in a gVisor sandbox).
 4. **Work items** ([`implementation/registry.md`](implementation/registry.md)): one `IMP-*` item per unit of
    build work, each with a *Read first* list (the minimum set of documents that determine it) and a *Done when*
    clause that can be checked without judgement. The shape and the reasoning are in

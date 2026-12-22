@@ -97,7 +97,7 @@ The full stage list, the archive-safety rules and the `check` identifiers are in
 **Step 6's badge clause is conditional, and applying it unconditionally breaks every official
 upload.** An Official game has `owner_user_id IS NULL`, and `game_official_ownerless_ck` ties the two
 together as an equivalence — so writing `badge = 'UNVERIFIED'` on it aborts the activation
-transaction. Under ADR-0006 every MVP game is Official, so an unconditional clear means no game can
+transaction. While uploads are official-only (`bundle-format.md` §1.1) every game is Official, so an unconditional clear means no game can
 ever be updated. FR-GAME-014 speaks only of *Verified* status; see
 [`../platform/data-model-catalog.md`](../platform/data-model-catalog.md) §2.
 

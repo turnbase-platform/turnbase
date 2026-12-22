@@ -291,8 +291,8 @@ getting any of them wrong produces a game that looks frozen.
 | Is anybody told? | **Yes** — and this is the part that was missing. The acting player receives a unicast `ACTION_REJECTED` on `/user/queue/errors`, carrying the `GameFailure` kind but **not** its message |
 
 **The failure detail is not forwarded to the client.** A `GameFailure` message is a stack trace or an
-exception string from game code, and game code is untrusted (ADR-0006 makes the MVP's Java
-first-party, but the contract is written for the general case). Forwarding it leaks internals and
+exception string from game code, and game code is untrusted, official or not
+(ADR-0023). Forwarding it leaks internals and
 hands an attacker a channel to place arbitrary text in another user's client. The player is told their
 action was rejected; the detail goes to the log, correlated by `session_id`.
 

@@ -21,7 +21,7 @@ This is the flow [ADR-0008](../../decisions/0008-room-ownership-lifecycle.md),
 | The in-JVM room lock | Gone; irrelevant — the durable guard is the fenced `UPDATE` |
 | Its liveness lease `pod:{podId}:alive` | **Expires 10 s later**. Nothing deletes it; the TTL does |
 | `room:{roomId}:pod` naming it | **Persists.** No TTL — the claim script is the only writer |
-| Game state | Never was there. It is in Redis and the Game Host's Espresso context |
+| Game state | Never was there. It is in Redis and the Game Host's game runtime |
 | Grace deadlines | Never were there. `timestamptz` columns in Postgres (ADR-0009) |
 
 **Nothing is lost that anyone needs.** That is the property the three ADRs bought, and it is why
@@ -138,7 +138,7 @@ itself vanish would void it during the one event it was written for.
 ## F. Meanwhile, the Game Host
 
 It noticed nothing. It holds no connection to a particular monolith instance — the channel of record
-is Redis — and its Espresso context for this session is untouched, with `lastAppliedSequence` intact.
+is Redis — and its runtime for this session is untouched, with `lastAppliedSequence` intact.
 
 When Carol resyncs (C7), instance B dispatches `Resync` and the game answers from state that never
 moved.

@@ -114,7 +114,7 @@ the host.
 | 5 | Monolith | Materialize parameter defaults from the manifest for keys the host never set — the Game Host receives a complete set, never a partial one | — |
 | 6 | Monolith | Allocate `sessionId`; write the **Orchestration-owned** Redis keys — `routing:`, `queue:`, `seq:`, `delivered:`, `failcount:`. **Not** `session:{sessionId}` — that record is the Game Host's (`../game-host/game-host-internals.md` §13) and pre-writing it would satisfy `CreateSession`'s idempotency guard on the very first call, so `onInit` would never run | **Redis routing keys** |
 | 7 | Monolith | gRPC `CreateSession(sessionId, gameId, version, roster, teams, parameters)` → Game Host | — |
-| 8 | Game Host | Selects or creates an Espresso context for `(gameId, version)`; loads the bundle from the artifact store; invokes `onInit` at **sequence 0** | Game Host in-memory + Redis |
+| 8 | Game Host | Gives the session its runtime (a gVisor sandbox of its own, or the version's shared Espresso context: `game-sandbox.md`, `game-host-internals.md` §6); loads the bundle from the artifact store; invokes `onInit` at **sequence 0** | Game Host in-memory + Redis |
 | 9 | Monolith | On OK: under the room lock, `room.state='IN_PROGRESS'`, `room.active_session_id=sessionId`, `version++`, commit | **`room`** |
 | 10 | Monolith | Broadcast `GAME_STARTED {sessionId, gameFrontendUrl}` on `/topic/room.{roomId}` | — |
 | 11 | Both clients | Load the iframe from `gameFrontendUrl`, subscribe to the game destinations, then `REQUEST_GAME_SYNC` — see [flow 03](03-game-turn.md) | — |

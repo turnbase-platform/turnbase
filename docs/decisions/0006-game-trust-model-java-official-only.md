@@ -1,6 +1,8 @@
 # ADR-0006: Game trust model — Java backends are official-only for the MVP
 
 - **Status:** Accepted
+- **Superseded in part by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md): §1–4. No game is trusted any more, official ones
+  included. What stays in force until `IMP-M22-08`: uploads are closed
 - **Date:** 2026-07-11
 - **Deciders:** Project owner
 - **Source:** Espresso feasibility spike ([results](../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md)), ADR-0005, MVP Readiness Review 2026-07-02 — blocker GAME-I1

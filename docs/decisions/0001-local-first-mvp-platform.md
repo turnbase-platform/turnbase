@@ -1,6 +1,8 @@
 # ADR-0001: Local-first MVP platform (Docker Desktop Kubernetes)
 
 - **Status:** Accepted
+- **Superseded in part by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md): §3, the gVisor deferral. `runsc` does run on Docker
+  Desktop with WSL2 now (its `systrap` platform); the statements below that it does not were true when written
 - **Date:** 2026-07-10
 - **Deciders:** Project owner
 - **Source:** MVP Readiness Review 2026-07-02 — blockers OPS-1/2/6, strategic decisions #1 and #2, and #6 (partial)

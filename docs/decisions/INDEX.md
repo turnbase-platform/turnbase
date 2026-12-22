@@ -8,12 +8,12 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| [0001](0001-local-first-mvp-platform.md) | Local-first MVP platform (Docker Desktop Kubernetes) | Accepted |
+| [0001](0001-local-first-mvp-platform.md) | Local-first MVP platform (Docker Desktop Kubernetes) | Accepted; §3 superseded by 0023 |
 | [0002](0002-websocket-room-affinity.md) | WebSocket scaling via room affinity | Accepted |
 | [0003](0003-mvp-availability-target.md) | MVP availability target of 99% | Accepted |
 | [0004](0004-account-erasure-pseudonymization.md) | Account erasure via history pseudonymization | Accepted |
-| [0005](0005-game-sandbox-espresso-spike.md) | Game sandbox — Espresso spike gates the Game Host spec | Accepted |
-| [0006](0006-game-trust-model-java-official-only.md) | Game trust model — Java backends are official-only for the MVP | Accepted |
+| [0005](0005-game-sandbox-espresso-spike.md) | Game sandbox — Espresso spike gates the Game Host spec | Superseded by 0023 |
+| [0006](0006-game-trust-model-java-official-only.md) | Game trust model — Java backends are official-only for the MVP | §1–4 superseded by 0023 |
 | [0007](0007-game-frontend-separate-domain.md) | Game frontends are served from a separate registrable domain | Accepted |
 | [0008](0008-room-ownership-lifecycle.md) | Room ownership is a lease-gated claim, not a lifetime assignment | Accepted |
 | [0009](0009-grace-deadline-durability.md) | Grace deadlines are persisted absolute timestamps, fired by a sweep | Accepted |
@@ -25,12 +25,12 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 | [0015](0015-static-analysis-error-prone-nullaway.md) | Static analysis at skeleton time — Error Prone and NullAway | Accepted |
 | [0016](0016-spring-boot-4-migration.md) | Both Spring Boot services move to Spring Boot 4.1 | Accepted |
 | [0017](0017-turnbase-visual-identity.md) | The platform takes a TurnBase visual identity on top of Astryx (amends 0013 §4) | Accepted |
-| [0018](0018-game-start-resilience.md) | Starting a game survives a cold, restarting or wedged Game Host, and says what it is doing | Accepted |
-| [0019](0019-shared-espresso-engine.md) | All guest contexts share one Espresso engine (31% less heap for four contexts; CPU unchanged) | Accepted |
+| [0018](0018-game-start-resilience.md) | Starting a game survives a cold, restarting or wedged Game Host, and says what it is doing | Accepted; §2 amended by 0023 |
+| [0019](0019-shared-espresso-engine.md) | All guest contexts share one Espresso engine (31% less heap for four contexts; CPU unchanged) | Superseded by 0023 |
 | [0020](0020-platform-horizontal-scaling.md) | The Platform scales horizontally; at least two replicas of each stateless tier | Accepted |
 | [0021](0021-deployment-profiles.md) | Two deployment profiles: scaled Kubernetes and single instance; instance addressing as a contract | Accepted |
 | [0022](0022-distribution-on-github.md) | Distribution on GitHub only: public coordinates `io.github.turnbase-platform` and `@turnbase-platform/gdk`, Pages Maven repositories, release-asset FE GDK | Accepted |
-| [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox (would supersede 0006 §1–4) | Proposed |
+| [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox | Accepted |
 
 ## Provenance
 
@@ -110,6 +110,8 @@ separate process has to kill it.
 ADR-0019 was taken on 2026-10-19 by a benchmark under the owner's rule (adopt at 25% less CPU or heap). The
 part worth reading is *Observed on the way*: a JVM can create only twelve Espresso contexts in its lifetime.
 
-ADR-0023 was written on 2026-12-22 from a working prototype, after the owner asked for faster game starts and
-for security to come first. It is **Proposed**: until it is accepted, ADR-0006 stands and official games run in
-Espresso. The part worth reading is *What this does not prove*.
+ADR-0023 was accepted on 2026-12-22, after the owner asked for faster game starts and for security to come
+first, and after a working prototype answered both. It ends the trust in official games that ADR-0006 rested on and
+replaces Espresso with one gVisor sandbox per room. Espresso remains the default until `IMP-M22-07`, so ADR-0005,
+0006 and 0019 still describe a default installation until then. The part worth reading is *What this does not
+prove*.

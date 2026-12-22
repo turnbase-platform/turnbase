@@ -1,10 +1,16 @@
 # Game Host & Execution Internals
 
 Implementation-level design for the **Game Host** service and the **Orchestration
-Service execution pipeline** that pairs with it: how a trusted, official Java game
-backend is loaded into an Espresso context, invoked through the GDK Host, has its
-state persisted, and how the resulting effects are delivered exactly once — across
-normal operation, timeouts, failures, and crashes.
+Service execution pipeline** that pairs with it: how a Java game backend is loaded
+into an Espresso context, invoked through the GDK Host, has its state persisted, and
+how the resulting effects are delivered exactly once — across normal operation,
+timeouts, failures, and crashes.
+
+> **Two runtimes ([ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)).** The Game Host can
+> also run each room's game in a gVisor sandbox: [`game-sandbox.md`](game-sandbox.md). Espresso, described here, is
+> the default until `IMP-M22-07` removes it. What is shared and stays: §3.3 to §3.5 (the calls and their JSON), §5, §7.1,
+> §7.2, §8 to §10, §11 except the warm-up and boot wedge, §13. What applies to Espresso only: §4, §6.1, §6.3, §7.3,
+> the warm-up and wedge parts of §11, the interrupt mechanism of §12, and `OQ-1`, `OQ-2`, `OQ-3` and `OQ-6` of §18.
 
 This spec realizes the *server side* of
 [`../internal-grpc/gamehost.proto`](../internal-grpc/gamehost.proto) and the
@@ -21,8 +27,8 @@ the document that closes review blockers **GAME-I1/I2** (Game Host internals),
 - **Developer surface honored:** [`../gdk-api/backend-gdk-api.md`](../gdk-api/backend-gdk-api.md)
   (`TurnBaseGame`, effects, `GameOutcome`, determinism contract).
 - **Decisions:** [`../../decisions/INDEX.md`](../../decisions/INDEX.md) —
-  ADR-0001 (local-first / gVisor production-only), ADR-0005 (Espresso spike gates
-  this spec), ADR-0006 (official-only trusted Java for the MVP).
+  ADR-0023 (one gVisor sandbox per room, replaces the Espresso runtime), and the ones the
+  Espresso runtime was built on: ADR-0005, ADR-0006, ADR-0018, ADR-0019.
 - **Spike evidence:** [`../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md`](../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md).
 
 ---
@@ -50,15 +56,14 @@ the document that closes review blockers **GAME-I1/I2** (Game Host internals),
 | The gRPC message shapes, topology, error-model, message-size rules | [`../internal-grpc/`](../internal-grpc/INDEX.md) (settled) |
 | The `TurnBaseGame` API, contexts, effects, `GameOutcome`, determinism rules | [`../gdk-api/backend-gdk-api.md`](../gdk-api/backend-gdk-api.md) (settled) |
 | **Client-facing** realization of effect delivery — STOMP topics, `/user/queue/game`, the game-event envelope/catalogue, client-side dedup by `(sequence, index)`, the `Resync`-based catch-up flow, action-send authorization | [`../api-design/websocket.md` § Game Session Protocol](../api-design/websocket.md#game-session-protocol) (GAME-B1/I4/I6) — this spec stops at *"Orchestration hands effect E to the WebSocket Gateway, addressed to recipient set R, tagged with `sequence` N"* |
-| gVisor, cluster provisioning, NetworkPolicy YAML, IaC | Deployment & infrastructure spec (planned) — this spec states the *required container properties* (§4) but not how they are provisioned |
+| The gVisor sandbox runtime | [`game-sandbox.md`](game-sandbox.md) |
+| Cluster provisioning, NetworkPolicy YAML, IaC | [`../deployment/`](../deployment/INDEX.md) — this spec states the *required container properties* (§4) but not how they are provisioned |
 | Manifest validation, bundle/upload pipeline | [`../manifest/`](../manifest/INDEX.md) + upload-pipeline spec (planned) |
 
-**Trust posture (ADR-0006).** The MVP hosts **official, first-party Java only**.
-Every resource limit and isolation control below is therefore justified as
-**robustness against a *buggy* game plus defense-in-depth**, *not* as an
-adversarial boundary against hostile code. Untrusted hosting (hardened container +
-gVisor for Java; GraalJS/GraalPy for JS/Python) is deferred post-MVP behind the
-same gRPC seam.
+**Trust posture (ADR-0023).** No game is trusted. The Espresso runtime cannot enforce that:
+the limits and controls below give **robustness against a *buggy* game plus defense in
+depth**, not a boundary against hostile code. It therefore runs **official games only**, and
+uploads stay closed while it is the default. The boundary is the gVisor sandbox.
 
 ---
 
@@ -265,6 +270,10 @@ anything.
 
 ## 4. Isolation: FR-CTX requirement → concrete mechanism
 
+> **Espresso only.** How the sandbox meets the same requirements: [`game-sandbox.md`](game-sandbox.md) §3 and §5.
+> The requirement names below are the ones this runtime was designed against; `platform-architecture.md` now words
+> them for a sandbox.
+
 Per the spike, in-JVM Espresso on CE enforces **some** controls and leaks others.
 This is the authoritative mapping the spec commits to. "Container" = the required
 pod properties (§4.1); "Espresso" = a context-builder option (§4.2).
@@ -275,7 +284,7 @@ pod properties (§4.1); "Espresso" = a context-builder option (§4.2).
 | FR-CTX-003 memory isolation across contexts | Espresso | separate context heaps | ✅ verified |
 | FR-CTX-006 no `System.exit` escape | Espresso | `java.ExitHost=false` (default) — guest `System.exit` disposes only the guest context | ✅ verified |
 | FR-CTX-008 handler CPU/wall-clock limit | Espresso | `Context.interrupt(deadline)`, escalate to `close(true)` | ✅ verified (~5 ms) |
-| **FR-CTX-004 no filesystem** | **Container** | read-only root filesystem; only a `tmpfs` artifact-cache mount is writable (FR-SEC-003); gVisor mediates syscalls in production | ❌ Espresso leaks — container required |
+| **FR-CTX-004 no filesystem** | **Container** | read-only root filesystem; only a `tmpfs` artifact-cache mount is writable (FR-SEC-003) | ❌ Espresso leaks — container required |
 | **FR-CTX-005 no network** | **Container** | egress `NetworkPolicy` allowing only Orchestration (gRPC), Artifact Store, Redis, health (FR-SEC-002) | ❌ Espresso leaks — container required |
 | **FR-CTX-007 per-context memory cap** | **Container** | pod cgroup memory limit (a *pod-wide* cap, not per-context; Oracle-only `sandbox.MaxHeapMemory` is not used — CON-001) | ❌ Espresso/CE lacks it |
 | FR-CTX-009/010 idle & pressure eviction | Host | idle timer + LRU (§6.3) | n/a |
@@ -295,8 +304,8 @@ pod properties (§4.1); "Espresso" = a context-builder option (§4.2).
 - Egress restricted to Orchestration / Artifact Store / Redis / health (FR-SEC-002).
 - Non-root user (FR-SEC-004).
 - cgroup memory limit (backs FR-CTX-007 at pod granularity).
-- **Production only:** gVisor (`runsc`) OCI runtime (FR-SEC-001) — deferred locally
-  (WSL2 cannot run `runsc`, ADR-0001).
+- gVisor (FR-SEC-001) is **not** put around this container: ADR-0023 puts it around each game
+  instead. The Espresso runtime does not meet FR-SEC-001.
 
 ### 4.2 Context-builder configuration (spike-locked)
 
@@ -326,7 +335,7 @@ the guest JDK's native methods run against the (container-restricted) host OS.
 
 ### 4.3 The container dependency (defense in depth, stated so it is not silent)
 
-FR-SEC-005 promises two independent layers (`platform-architecture.md` FR-SEC-005,
+FR-SEC-005 asks for more than one layer (`platform-architecture.md` FR-SEC-005,
 NFR-SEC-003). On GraalVM CE the Espresso layer is the *weaker* one, and several guarantees
 the guest context appears to give are actually the container's. Nothing in the JVM
 changes for this note; it records what the design leans on.
@@ -340,7 +349,7 @@ changes for this note; it records what the design leans on.
 | No network access (FR-CTX-005) | ❌ **no** — guest opened a TCP connection | **Container**: egress `NetworkPolicy` |
 | Memory cap (FR-CTX-007) | ❌ **no** — `sandbox.MaxHeapMemory` is Oracle-GraalVM-only | **Container**: pod cgroup limit (pod-wide, not per context) |
 | Host environment variables hidden from the guest (`allowEnvironmentAccess(NONE)`) | ❌ **no** — a guest `System.getenv("PATH")` returns the host's value (ADR-0019) | **Container**: nothing secret in the Game Host pod's environment |
-| Syscall-level containment of the native `java.io`/`java.net` surface Espresso forces open (`allowNativeAccess(true)`) | ❌ no | **gVisor** (`runsc`), production only (FR-SEC-001; ADR-0001) |
+| Syscall-level containment of the native `java.io`/`java.net` surface Espresso forces open (`allowNativeAccess(true)`) | ❌ no | **Nothing**, in this runtime. The reason for ADR-0023 |
 
 Evidence and the tests behind each row:
 [`espresso-spike-results.md`](../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md).
@@ -351,10 +360,10 @@ Evidence and the tests behind each row:
   Espresso layer does not back it up. The "two layers contain each other" reading of FR-SEC-005
   therefore holds for cross-context isolation, exit and timeouts, **not** for filesystem,
   network or memory.
-- The model is safe for the MVP only because the Game Host runs **trusted, official Java
-  games** (ADR-0006). The row labelled "container" is robustness plus defense in depth for
-  such code, not an adversarial boundary; it must be completed (hardened container + gVisor)
-  before untrusted backends are hosted.
+- This runtime is acceptable only while the Game Host runs **official games** (`bundle-format.md`
+  §1.1). The row labelled "container" is robustness plus defense in depth, not an adversarial
+  boundary. The boundary is the gVisor sandbox (`game-sandbox.md`), and no public upload opens
+  before it has replaced this runtime.
 - **The container properties of §4.1 are not provisioned today.** Neither the Compose stack
   (`deploy/compose/docker-compose.yml`) nor the Helm chart (`gamehost-deployment.yaml`) sets a
   read-only root filesystem, a `securityContext`, a memory limit (the chart's
@@ -386,6 +395,8 @@ Evidence and the tests behind each row:
 ---
 
 ## 6. Context, session & instance model
+
+> §6.1 and §6.3 are Espresso only; in a sandbox there is one instance, one session and one process.
 
 ### 6.1 Context (per game-version)
 
@@ -845,6 +856,9 @@ scale-out is a config change, not a redesign (ADR-0001).
 
 ## 12. Timeouts, failures & `GameFailureKind` mapping
 
+**In a sandbox** a timeout, a crash or a broken reply ends that room's sandbox only, and the mapping is in
+[`game-sandbox.md`](game-sandbox.md) §7. The rest of this section is the Espresso mechanism and the kinds both share.
+
 **Handler timeout (FR-CTX-008).** Each invocation runs under a watchdog (default
 30 s, configurable, aligned with the GDK contract). On expiry the host calls
 `Context.interrupt(graceDeadline)`; the invocation ends with a `PolyglotException`
@@ -951,6 +965,7 @@ All tunable via env/config, never hard-coded:
 | guest `java.JavaHome` | `/opt/graalvm-guest-jdk21` |
 | concurrent guest boots (`turnbase.gamehost.max-concurrent-boots`) | 2 (§6.1) |
 | Espresso contexts created per JVM (`turnbase.gamehost.max-context-creations`) | 12 (§6.1, `OQ-6`) |
+| what runs games (`turnbase.gamehost.runtime`) | `espresso`; `sandbox` and its settings in `game-sandbox.md` §9 |
 
 ---
 
@@ -965,6 +980,7 @@ All tunable via env/config, never hard-coded:
   context and assert the spike-verified behaviors — cross-context isolation
   (FR-CTX-001/003), `System.exit` containment (FR-CTX-006), `Context.interrupt`
   timeout (FR-CTX-008), and end-to-end `CreateSession`→`ProcessInput`→`game_over`.
+- **Integration (real gVisor):** a hostile game against the launcher image, `game-sandbox.md` §10.
 - **Integration (recovery):** kill/drop a host mid-session and assert Redis-backed
   recovery with no double-apply (GAME-B2) and exactly-once delivery.
 - **Coverage:** the execution path is critical (> 70 %, per CLAUDE.md).
@@ -975,9 +991,7 @@ All tunable via env/config, never hard-coded:
 
 | Requirement(s) | Realized by |
 |----------------|-------------|
-| FR-CTX-001/003/006/008/011 | §4 (Espresso), §6 |
-| FR-CTX-004/005/007 | §4 (container), §4.1 |
-| FR-CTX-002/009/010/012 | §6.1, §6.3, §10-runtime-abstraction |
+| FR-CTX-001…012, FR-SEC-001, FR-SEC-005 | `game-sandbox.md`; the Espresso runtime meets them in part: §4, §6 |
 | FR-SESS-001…006 | §6.2, §8, §9.1 |
 | FR-LOAD-001…005 | §7 |
 | FR-REG-001…004 | §11 |
@@ -985,7 +999,7 @@ All tunable via env/config, never hard-coded:
 | FR-ROUTE-001…005 | §9.2, §13 |
 | FR-DELIVER-001…004 | §10 |
 | FR-FAIL-001…007 | §9.3, §9.4, §12 |
-| FR-SEC-001…005 | §4.1 |
+| FR-SEC-002…004 | §4.1 |
 | FR-OBS-001…009 | §14 |
 | Idempotency / crash recovery (GAME-B2) | §8.1, §9.1, §9.3 |
 | Effect delivery (GAME-B1, exec half) | §10 |
