@@ -169,6 +169,9 @@ Editing the copy is a defect. `scripts/sync-proto.sh --check` fails on drift and
 `pre-push` hook, because drift is otherwise silent: both repositories compile and the two services
 disagree on the wire.
 
+`turnbase-game-host/sandbox/{launcher.yml,seccomp.json,apparmor}` are copied to `turnbase-platform` the same way:
+`scripts/sync-sandbox-files.sh`, with `--check` in the same hook.
+
 ### Local fast-fail
 
 ```bash

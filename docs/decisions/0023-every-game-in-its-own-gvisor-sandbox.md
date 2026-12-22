@@ -94,8 +94,8 @@ database connection, the room lock and the platform's deadline sweep. The platfo
 - **Nobody independent has reviewed it.** The attacks were written by the author of the defence.
 - **gVisor is software.** A bug in it, or in the kernel under it, could let a game out. A production sandbox should
   therefore run on machines that hold neither the database nor the platform.
-- **The launcher is more privileged than it should end up.** It holds six Linux capabilities, `SYS_ADMIN` among them, and
-  runs without Docker's default seccomp and AppArmor profiles. Nobody has yet tried to reduce this.
+- **The launcher is still privileged.** `IMP-M22-03` reduced it from six Linux capabilities to four and gave it seccomp and
+  AppArmor profiles of its own, but `SYS_ADMIN` remains, and on a machine without AppArmor it is enough to reach the host.
 - **Reading another room's data** was not attacked directly: there is no path to it from inside, but side channels
   between sandboxes on one CPU were not tested.
 - **Several exhausting attacks at the same time** were not tried; they ran one after another.

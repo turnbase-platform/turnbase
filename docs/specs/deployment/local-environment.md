@@ -729,7 +729,8 @@ asserts the difference at startup and refuses to boot if it does not hold.
 
 **The sandbox launcher** (`turnbase/game-sandbox`) is a thirteenth container, present only with the overlay
 `deploy/compose/docker-compose.sandbox.yml`, which also sets `TURNBASE_GAMEHOST_RUNTIME=sandbox`. The overlay needs
-Docker 28 or later (`writable-cgroups`) on x86-64. The launcher reads three variables:
+Docker 28 or later (`writable-cgroups`) on x86-64 and, where Docker uses AppArmor, the profile loaded first
+(`sudo apparmor_parser -r deploy/compose/sandbox/apparmor`; `../game-host/game-sandbox.md` §4). The launcher reads three variables:
 
 | Env | Default | Meaning |
 |---|---|---|

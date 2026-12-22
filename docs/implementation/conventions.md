@@ -382,6 +382,11 @@ scripts/sync-manifest-schema.sh --check    # fail if a copy that exists has drif
 Same drift risk as the proto, same fix, and the same pre-push wiring (skipped when `turnbase-sdk`
 is not checked out). Editing the copy directly is a defect exactly as it is for the proto.
 
+**The sandbox launcher's privileges are copied too** (`IMP-M22-03`). `launcher.yml`, `seccomp.json` and `apparmor` are
+authoritative in `turnbase-game-host/sandbox/`, beside the tests that start the launcher with them, and copied to
+`turnbase-platform/deploy/compose/sandbox/`. `scripts/sync-sandbox-files.sh` refreshes the copies and `--check` runs in the
+pre-push hook: a copy that drifted would give the launcher privileges nothing tests.
+
 ---
 
 ## 6. What a repository must have

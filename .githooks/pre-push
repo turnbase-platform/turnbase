@@ -34,4 +34,12 @@ else
   echo "pre-push: manifest schema copy — skipped, turnbase-sdk not checked out"
 fi
 
+# Same again for the sandbox launcher's privileges (IMP-M22-03).
+if [[ -e turnbase-game-host/.git && -e turnbase-platform/.git ]]; then
+  echo "pre-push: sandbox launcher copies"
+  scripts/sync-sandbox-files.sh --check || fail=1
+else
+  echo "pre-push: sandbox launcher copies — skipped, a submodule is not checked out"
+fi
+
 exit $fail

@@ -93,10 +93,33 @@ parameters, so a compromised Game Host gains no more than blank sandboxes.
 | `SANDBOX_POOL_SIZE` | `2` | Blank sandboxes kept booted |
 | `SANDBOX_MAX` | `16` | Live sandboxes at one time |
 
-**Its container** has no network, a read-only root and six capabilities: `SYS_ADMIN`, `SYS_CHROOT`, `SETUID`, `SETGID`,
-`SETPCAP`, `SYS_PTRACE`. It runs without Docker's default seccomp and AppArmor profiles and needs a writable cgroup tree
-(Docker 28 or later). That is more than it should end up with, and reducing it is `IMP-M22-03`. The compose definition is
-`deploy/compose/docker-compose.sandbox.yml` in `turnbase-platform`; there is no Kubernetes definition yet (`IMP-M22-07`).
+**Its container** has no network, a read-only root, no shell, `no-new-privileges`, and a writable cgroup tree (Docker 28 or
+later). The definition is `launcher.yml` in `turnbase-game-host/sandbox/`, together with both profiles. The tests start the launcher from
+it, and `deploy/compose/sandbox/` in `turnbase-platform` holds copies (`../../implementation/conventions.md` §5). There is no
+Kubernetes definition yet (`IMP-M22-07`).
+
+Every other capability is dropped. The process that runs a game holds none at all.
+
+| Capability | Without it (tried by removing it) |
+|---|---|
+| `SYS_ADMIN` | No namespaces and no mounts; the start fails at the device filter of the sandbox's cgroup |
+| `SYS_CHROOT` | gVisor's processes cannot lock themselves into an empty root; the sandbox exits before it starts |
+| `SETUID`, `SETGID` | gVisor cannot become the unprivileged user 65534 and refuses to start |
+
+`SYS_ADMIN` is broad, so two profiles say what it may be used for:
+
+| Profile | Allows |
+|---|---|
+| `seccomp.json` | 247 system calls. Refused among others: internet sockets, 32-bit calls, the newer mount calls, every `bpf` command but the three for the cgroup device filter |
+| `apparmor` | Exactly the mounts gVisor makes, each at its own place; only the programs of the image; writing only sandbox state and cgroups |
+
+**AppArmor is needed, not optional.** Without it, whoever takes over the launcher can mount a second, writable `/proc` and
+change settings of the host's kernel; that was tried and it worked. The profile must be loaded on the machine first
+(`apparmor_parser -r`), otherwise the container does not start there. Docker Desktop's kernel has no AppArmor and silently
+ignores the setting, so **a sandbox stack on Docker Desktop is for development only**.
+
+**Its image** holds a Java runtime, the gVisor programs a start needs and the launcher's classes, nothing of a distribution. The
+known vulnerabilities that remain, and why, are in `turnbase-game-host/sandbox/README.md`.
 
 ---
 
@@ -185,9 +208,11 @@ gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22
 
 ## 10. Tests
 
-`SandboxedGamesIT` builds the sandbox image, starts it with Testcontainers under the same privileges as in compose, and plays a hostile game
+`SandboxedGamesIT` builds the sandbox image, starts it with Testcontainers with the privileges in `launcher.yml`, and plays a hostile game
 (`HostileGame`) against it while a second room keeps playing. It covers the reach for files, network and launcher, process
 starts, forged and oversized replies, exhaustion of heap, native memory, threads and CPU, abandoned rooms, and recovery.
+`LauncherPrivilegesIT` attacks from inside the launcher's container, as if the launcher had been taken over; the cases only AppArmor
+stops are skipped where Docker has none, and run in CI.
 `SandboxWireTest` and `SandboxGameRuntimeTest` cover the frame format and the life cycle without gVisor.
 
 A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
@@ -198,7 +223,6 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 
 | Question | Item |
 |---|---|
-| The launcher's six capabilities and its missing seccomp and AppArmor profiles | `IMP-M22-03` |
 | A slow game may hold a Game Host thread for the 30 s handler timeout | `IMP-M22-04` |
 | Kubernetes | `IMP-M22-07` |
 | Separate machines, simultaneous attacks | `IMP-M22-05` |

@@ -62,7 +62,7 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 |---|---|---|---|---|
 | `IMP-M22-01` | ADR-0023 accepted, the corpus follows it | `turnbase` | — | DONE |
 | `IMP-M22-02` | The gVisor sandbox runtime merged, Espresso still the default | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-01` | DONE |
-| `IMP-M22-03` | Fewer launcher privileges | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
+| `IMP-M22-03` | Fewer launcher privileges | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | DONE |
 | `IMP-M22-04` | A shorter handler limit, and a bound on threads slow games hold | `turnbase-game-host`, `turnbase` | `IMP-M22-02` | READY |
 | `IMP-M22-05` | The sandbox on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-07` | READY |
 | `IMP-M22-06` | gVisor's own metrics and runtime monitoring | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
@@ -121,7 +121,7 @@ same tests pass on separate machines. The deployment part (ADR-0021) is not desi
 
 ### IMP-M22-03 — Fewer launcher privileges
 
-The launcher is the one component whose compromise matters, and today it runs with six capabilities and with seccomp and
+The launcher is the one component whose compromise matters, and before this item it ran with six capabilities and with seccomp and
 AppArmor off.
 
 - **Repo:** `turnbase-game-host`, `turnbase-platform`
