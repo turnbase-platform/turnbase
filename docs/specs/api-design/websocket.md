@@ -399,13 +399,15 @@ Authorized for any participant of an active session — players **and** spectato
 
 **Player identity is never supplied by the client** (FR-FA-002, NFR-SEC-001). The Orchestration Service resolves the acting player from the STOMP principal and attaches it to the `ActionInput` before routing to the game backend. A payload field purporting to carry identity is ignored — it is opaque game data, and the game backend receives the platform's `PlayerRef`, never the client's claim.
 
-Accepted actions are enqueued on the session's Redis queue, where they receive their `sequence` (game-host-internals.md §9.2). The client receives no acknowledgement; the action's observable outcome is whatever effects the game returns. Rejected actions produce an error on `/user/queue/errors` carrying the `correlationId`.
+Accepted actions wait in the session's lane and are dispatched one at a time in arrival order, each receiving its `sequence` when its turn comes (game-host-internals.md §9.2). The client receives no acknowledgement; the action's observable outcome is whatever effects the game returns. Rejected actions produce an error on `/user/queue/errors` carrying the `correlationId`.
 
 **An action that the *game* fails on also produces an error, and this is not the same rejection.** A frame rejected at admission — wrong role, terminated session, oversized, rate-limited — never reaches the game. A frame that is admitted, enqueued, dispatched, and then fails inside the game handler (`PROCESS_STATUS_FAILED`: threw, timed out in-context, malformed output) produces `ACTION_REJECTED` on `/user/queue/errors`, carrying the `correlationId` and the failure *kind* — never the failure message, which is text from untrusted game code.
 
 Without it the failure is invisible. The handler threw, so no effect is fanned out, and the game simply appears to hang for the acting player. They retry, which is a **fresh** input with a fresh sequence, so it fails again and consumes another of the three allowed consecutive failures (`platform-architecture.md` FR-FAIL-003) — three clicks and the session terminates for everyone, with no client ever having been told why.
 
 The failed input is **dropped, not re-dispatched**, and its sequence is consumed: a game fault is deterministic and replaying it reproduces it. The hole in the sequence is invisible because the game stream is sparse by design and clients must not gap-detect on it. See [internal-grpc/orchestration-gamehost-protocol.md](../internal-grpc/orchestration-gamehost-protocol.md) § *What happens to the input that failed*.
+
+**A game that does not keep up produces `ACTION_REJECTED` with `kind=BUSY`.** At most 16 actions of a session wait behind the one being processed ([game-sandbox.md](../game-host/game-sandbox.md) §6 *Slow rooms*). A further one is refused at once: it never reaches the game, consumes no sequence and does not count as a failure, so the client may send it again. `REQUEST_GAME_SYNC` has a lane of its own with 64 places; a refused one draws `RESYNC_FAILED`.
 
 **Inbound size limit.** The STOMP inbound message size limit applies (Spring `setMessageSizeLimit`, default **256 KB**, configurable per environment). Oversized frames are rejected with `ACTION_TOO_LARGE`. This is an inbound client cap and is unrelated to NFR-SIZE-002's 10 MB *outbound* effect payload limit.
 

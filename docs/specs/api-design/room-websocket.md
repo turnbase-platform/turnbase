@@ -645,6 +645,9 @@ attempts, and waits for a host to register before each; progress is published as
 code). Nothing about the room changes: it stays in Lobby with `active_session_id` unset, no
 `GAME_STARTED` is broadcast, and the host may send `START_GAME` again (`IMP-GATE-88`).
 
+A `START_GAME` that arrives while earlier ones for the same room are still being handled waits its turn; when two already wait, it is
+rejected with `ROOM_UNAVAILABLE_RETRY` and `retryAfterMs`.
+
 **`TRANSFER_HOST`:** The former host retains their player slot and remains in the room as a regular player (FR-XFER-004).
 
 ---
@@ -765,7 +768,7 @@ errors use the envelope above, and REST errors use [error-handling.md](error-han
 | `AI_NOT_SUPPORTED` | `ADD_AI_PLAYER` when the game does not support AI players |
 | `KICKED` | Unicast notification to a player removed by the host (no `correlationId`) |
 | `SLOT_RELEASED` | A reconnection attempt lost the race to its own grace expiry — the reservation was resolved before the client returned (reconnection-flow.md FR-EXPIRY-005). The client falls into the late-join path (FR-REJOIN-007); this is an ordinary outcome of returning as the window closes, not a fault |
-| `ROOM_UNAVAILABLE_RETRY` | `SUBSCRIBE` to a room this pod does not own — ownership changed between the REST join and the subscription (see below). Carries `retryAfterMs`; the client backs off and re-runs the join flow. Also returned by the REST join/rejoin call, where it is an HTTP error rather than a frame |
+| `ROOM_UNAVAILABLE_RETRY` | `SUBSCRIBE` to a room this pod does not own — ownership changed between the REST join and the subscription (see below). Carries `retryAfterMs`; the client backs off and re-runs the join flow. Also returned by the REST join/rejoin call, where it is an HTTP error rather than a frame; and to a `START_GAME` while the room is already starting its game |
 | `UNKNOWN_COMMAND` | Unrecognised `type` in command envelope |
 | `UNKNOWN_PARAMETER` | `CHANGE_PARAMETERS` with a key not declared in the game's manifest |
 | `PARAMETER_TYPE_MISMATCH` | `CHANGE_PARAMETERS` value does not match the manifest's declared type |
@@ -774,7 +777,8 @@ errors use the envelope above, and REST errors use [error-handling.md](error-han
 | `MESSAGE_TOO_LARGE` | Frame exceeds the per-destination size cap (input-validation.md § Size limits) |
 | `RATE_LIMIT_EXCEEDED` | Frame dropped by the Tier 6 rate limiter ([rate-limiting.md](rate-limiting.md)); carries `retryAfterMs`. Emitted from the channel interceptor without a `correlationId`, since the payload was never deserialized |
 | `ACTION_TOO_LARGE` | **Game session.** A `/app/game.*.action` frame exceeds the 256 KB `setMessageSizeLimit` cap ([websocket.md](websocket.md) § *Client→server command catalogue*). Rejected at admission; the game never sees it |
-| `ACTION_REJECTED` | **Game session.** An admitted action failed *inside* the game handler — threw, timed out in-context, or produced malformed output (`PROCESS_STATUS_FAILED`). Carries `correlationId` and the failure **kind**, never the failure message, which is text from untrusted game code ([websocket.md](websocket.md)). `kind` is the `GameFailureKind` name without its prefix (`HANDLER_EXCEPTION`, `TIMEOUT`, …), or `UNAVAILABLE` when the input was dropped for an infrastructure reason (host unreachable, session unservable) — never re-dispatched either way |
+| `ACTION_REJECTED` | **Game session.** An admitted action failed *inside* the game handler — threw, timed out in-context, or produced malformed output (`PROCESS_STATUS_FAILED`). Carries `correlationId` and the failure **kind**, never the failure message, which is text from untrusted game code ([websocket.md](websocket.md)). `kind` is the `GameFailureKind` name without its prefix (`HANDLER_EXCEPTION`, `TIMEOUT`, …), or `UNAVAILABLE` when the input was dropped for an infrastructure reason (host unreachable, session unservable) — never re-dispatched either way. `BUSY` is the one kind that never reached the game: too many actions of the session were already waiting, and the client may send it again |
+| `RESYNC_FAILED` | **Game session.** A `REQUEST_GAME_SYNC` got no state: the game or its host failed, or too many syncs of the session were already waiting. Carries `correlationId` and `sessionId`; the client may ask again |
 
 **Game-session admission reuses two room codes** (`websocket.md` § `SUBMIT_ACTION`, `IMP-M3-06`): a
 `SUBMIT_ACTION` from someone who is not a current participant of the session — or for a session that
@@ -782,8 +786,8 @@ is unknown, ended or not In Progress, which the sender is not told apart from th
 `NOT_MEMBER`; one from a spectator draws `ROLE_NOT_ELIGIBLE`. The frame carries `sessionId` where a
 room error carries `roomId`.
 
-The last two are the only codes here that a room client never sees. They are listed anyway because
-the point of a registry is that the enum is complete — and they are the two that were previously
+The last three are the only codes here that a room client never sees. They are listed anyway because
+the point of a registry is that the enum is complete — and they were previously
 stated in prose only, with no table entry anywhere.
 
 Three further codes are carried on the STOMP `ERROR` frame that **closes** the connection rather than on

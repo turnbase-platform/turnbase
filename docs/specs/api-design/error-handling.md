@@ -63,8 +63,8 @@ must not be forced onto it: a STOMP frame has no status line, and inventing one 
 error shapes that look interchangeable and are not.
 
 **The registry of every WebSocket error code lives in
-[room-websocket.md](room-websocket.md) § *Error codes*** — including the two game-session codes,
-`ACTION_TOO_LARGE` and `ACTION_REJECTED`. Build the client-side enum from that one table.
+[room-websocket.md](room-websocket.md) § *Error codes*** — including the three game-session codes,
+`ACTION_TOO_LARGE`, `ACTION_REJECTED` and `RESYNC_FAILED`. Build the client-side enum from that one table.
 
 The two vocabularies meet in exactly one place: `room-unavailable-retry` (REST) and
 `ROOM_UNAVAILABLE_RETRY` (STOMP) are the same condition on the two transports, deliberately named to

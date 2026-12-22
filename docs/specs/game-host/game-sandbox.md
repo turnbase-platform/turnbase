@@ -170,7 +170,17 @@ A call holds a Game Host thread until it ends, so rooms that hang could together
 
 Loading a game takes no place, because no game code runs then; it has its own limit, the start timeout.
 
-This protects the Game Host only. The platform waits for each call as well, and its own threads are not bounded yet (`IMP-M22-09`).
+The platform waits for each call as well, and must not do so on the threads that read the players' sockets, because every room
+shares those. `GameCallLanes` hands each call to a lane and frees the socket thread at once:
+
+- Each session has one lane for actions and one for resyncs; each room has one for starting its game. A lane runs its calls one at a
+  time, in the order they arrived, on a virtual thread. A hanging game therefore delays only itself.
+- What may wait in a lane is bounded: 16 actions, 64 resyncs, 2 starts. More are refused at once, with the errors in
+  [`room-websocket.md`](../api-design/room-websocket.md) *Error codes*, and never reach the game.
+- The bound is per session, not per instance: hanging games could use up a shared one.
+
+A start holds its room's lock, so other commands and chat **in that room** still wait up to two seconds for it on a socket thread
+(`IMP-M22-10`).
 
 Host selection still prefers a host that reports the game version (`game-host-internals.md` §11), but it gains nothing here, since
 a blank sandbox fits every game. The guest boot limits, the context budget and the warm-up of that document do not apply.
@@ -242,7 +252,7 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 
 | Question | Item |
 |---|---|
-| Hanging games may occupy the platform's own threads | `IMP-M22-09` |
+| Commands and chat in a room whose start hangs wait on the platform's socket threads | `IMP-M22-10` |
 | Kubernetes | `IMP-M22-07` |
 | Separate machines, simultaneous attacks | `IMP-M22-05` |
 | gVisor's own signals | `IMP-M22-06` |

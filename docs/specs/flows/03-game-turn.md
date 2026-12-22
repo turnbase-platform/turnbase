@@ -65,8 +65,8 @@ inside the handler — `FR-DELIVER-002`'s filtering is not the only thing keepin
 
 | # | Component | Action | State |
 |---|---|---|---|
-| 1 | Orchestration | `INCR seq:{sessionId}` → `sequence = 43` | **Redis** |
-| 2 | Orchestration | Enqueue the input on the session queue | **Redis** |
+| 1 | Orchestration | Hand the action to the session's lane and release the socket thread; a full lane refuses it (`BUSY`) | pod memory |
+| 2 | Orchestration | When its turn comes: `INCR seq:{sessionId}` → `sequence = 43` | **Redis** |
 | 3 | Orchestration | gRPC `ProcessInput(sessionId, sequence=43, input)` | — |
 | 4 | Game Host | `sequence <= lastAppliedSequence` → **replay**: return the retained result, do not re-invoke | — |
 | 5 | Game Host | Otherwise acquire the session's **single-flight lock** | — |
@@ -79,6 +79,9 @@ inside the handler — `FR-DELIVER-002`'s filtering is not the only thing keepin
 deduplicates on `sequence`, so a retry of step 3 with the same number is recognised as a replay
 rather than applied twice. An input that acquired a fresh sequence on every attempt would be applied
 twice and the replay path would never engage.
+
+**The lane keeps the order, and keeps a slow game to itself.** The game is untrusted and may take its whole time limit, so no
+socket thread waits for it ([`game-sandbox.md`](../game-host/game-sandbox.md) §6 *Slow rooms*).
 
 **Step 5's lock is per session, not per instance.** One game's slow turn cannot block another's, but
 within a session inputs are strictly serial — which is what `FR-RESP-004`'s effect-ordering guarantee
