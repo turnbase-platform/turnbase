@@ -351,7 +351,7 @@ Rules in Prometheus, notification in Alertmanager — a tenth long-running conta
 | `GameMadeForbiddenCall` (critical) | launcher saw a sandbox end with `forbidden-syscall` | — | `platform-architecture.md` FR-OBS-005 |
 | `GameSentMalformedReply` (critical) | `turnbase_sandbox_closed_total{reason="MALFORMED_REPLY"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
 | `GameHitItsLimits` (warning) | launcher saw `limit-exceeded` or `exit-3` (heap full) | — | `platform-architecture.md` FR-OBS-005 |
-| `GamesHanging` (warning) | `turnbase_sandbox_closed_total{reason="TIMEOUT"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
+| `GamesHanging` (warning) | `turnbase_sandbox_closed_total{reason="TIMEOUT"}` rose in 5m. `SLOW_LIMIT` needs no alert of its own: it happens only while other rooms hang, and those end as `TIMEOUT` | — | `platform-architecture.md` FR-OBS-005 |
 
 `DbPoolSaturated` fires at 16 of 20 connections (`local-environment.md` §7.9), which is worth knowing
 before tuning either number.

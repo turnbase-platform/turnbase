@@ -170,7 +170,7 @@ The platform communicates with the game FE via the `postMessage` API into the sa
 | NFR-SEC-003 | Security | Game state is opaque to the platform; no platform component reads, modifies, or makes decisions based on state contents | Full opacity | Must |
 | NFR-SEC-004 | Security | The game FE iframe is sandboxed; the platform validates postMessage origins on every message received from the iframe | Origin validation | Must |
 | NFR-REL-001 | Reliability | If the game BE fails to respond to an input (crash, timeout, malformed output), the platform drops that input, tells the acting player (`ACTION_REJECTED`) and counts it toward the consecutive-failure limit (`platform-architecture.md` FR-FAIL-001/003); the third consecutive failure terminates the session and notifies all participants (`SESSION_FAILED`) | Graceful degradation | Must |
-| NFR-REL-002 | Reliability | Game BE processing timeout — if the game BE does not respond within a platform-configured duration, the input is considered failed | Default: 30s (configurable) | Must |
+| NFR-REL-002 | Reliability | Game BE processing timeout — if the game BE does not respond within a platform-configured duration, the input is considered failed | Default: 5s (configurable) | Must |
 
 ---
 

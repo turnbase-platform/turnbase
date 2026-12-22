@@ -71,7 +71,7 @@ inside the handler — `FR-DELIVER-002`'s filtering is not the only thing keepin
 | 4 | Game Host | `sequence <= lastAppliedSequence` → **replay**: return the retained result, do not re-invoke | — |
 | 5 | Game Host | Otherwise acquire the session's **single-flight lock** | — |
 | 6 | Game Host | GDK Host deserializes the input across the runtime boundary | — |
-| 7 | Game code | `onAction(state, context, input)` under a 30 s watchdog (`FR-CTX-008`) | guest heap |
+| 7 | Game code | `onAction(state, context, input)` under the 5 s handler timeout (`FR-CTX-008`) | guest heap |
 | 8 | Game Host | Serializes the result: new state + ordered effect list | Redis session record |
 | 9 | Game Host | `lastAppliedSequence = 43`; returns the effect list | **Redis** |
 
@@ -157,7 +157,7 @@ every subscriber and a gap really is a gap.
 | Failure | Handling |
 |---|---|
 | Game throws | Counts toward the retry limit (3, `FR-FAIL-003`). Exhausted → session fails gracefully (`FR-FAIL-005`), room to Lobby, `SESSION_FAILED` to clients |
-| Watchdog expires (30 s) | Interrupt, then `close(true)` after a 5 s escalation grace. Treated as a processing failure |
+| Handler timeout (5 s) | The room's sandbox is destroyed (`game-sandbox.md` §7). Treated as a processing failure. Espresso does not enforce it (`game-host-internals.md` §12) |
 | `DEADLINE_EXCEEDED` / `UNAVAILABLE` | Transport failure — infrastructure signal, not a game fault. Reassign or retry; does **not** consume the game's retry budget |
 | Redis unreachable > 60 s | Affected sessions failed gracefully |
 

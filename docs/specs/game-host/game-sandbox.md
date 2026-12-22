@@ -136,7 +136,7 @@ What the trusted side checks, and what happens if it fails:
 | Check | Where | On failure |
 |---|---|---|
 | The reply answers this request, its status exists, its length is at most 24 MB | `SandboxWire.readReply` | Sandbox destroyed |
-| It arrives within the handler timeout | `GameSandbox` | Sandbox destroyed |
+| It arrives within the handler timeout, and early enough when too many rooms are slow (§6) | `GameSandbox` | Sandbox destroyed |
 | Memory is allocated as bytes arrive, never from a claimed length | `SandboxWire` | (a false length gains nothing) |
 | The text is one complete envelope: at most 10 MB of state, 500,000 JSON tokens and 1,000 effects, nothing after it | `EnvelopeCodec` | The input fails; the sandbox stays |
 | Every recipient is in the room | Platform, `EffectFanOut` | The effect is not delivered (`../api-design/websocket.md`) |
@@ -158,6 +158,20 @@ A game can forge a well-formed reply to its own call. That gains it nothing: it 
 5. **End.** Ending the session closes the connection at once, even in the middle of a call, so a hung game does not
    outlive its room.
 
+### Slow rooms
+
+A call holds a Game Host thread until it ends, so rooms that hang could together take the threads honest rooms need. `CallLimits` bounds that:
+
+- Every call has the handler timeout, 5 seconds. Honest moves answer in milliseconds.
+- A call still running after one second needs one of `max-slow-calls` places (8). If none is free, its sandbox is destroyed at once.
+  Up to that second nothing is counted, so honest rooms never compete for a place.
+- A caller that finds its room busy waits one second freely. After that it needs a place too, only one caller per room may have
+  one, and it waits at most the handler timeout longer. Otherwise it is refused with `ABORTED`, and its input is not run.
+
+Loading a game takes no place, because no game code runs then; it has its own limit, the start timeout.
+
+This protects the Game Host only. The platform waits for each call as well, and its own threads are not bounded yet (`IMP-M22-09`).
+
 Host selection still prefers a host that reports the game version (`game-host-internals.md` §11), but it gains nothing here, since
 a blank sandbox fits every game. The guest boot limits, the context budget and the warm-up of that document do not apply.
 
@@ -170,6 +184,8 @@ a blank sandbox fits every game. The guest boot limits, the context budget and t
 | Handler threw | `HANDLER_EXCEPTION` | (sandbox stays) | |
 | Entry class missing or wrong | `CODE_LOAD_ERROR` | `ROOM_ENDED` | `room-closed` |
 | No answer in time | `TIMEOUT` | `TIMEOUT` | `room-closed` |
+| Still running after one second with every slow place taken | `TIMEOUT` | `SLOW_LIMIT` | `room-closed` |
+| The room stayed busy with an earlier call (§6) | Transport `ABORTED`, the input is not run | (sandbox stays) | |
 | Bad frame | `MALFORMED_OUTPUT` | `MALFORMED_REPLY` | `room-closed` |
 | Bad envelope inside a good frame | `MALFORMED_OUTPUT` or `STATE_TOO_LARGE` | (sandbox stays) | |
 | Forbidden system call | `CONTEXT_CRASH` | `CRASHED` | `forbidden-syscall` |
@@ -188,6 +204,7 @@ what it received. The alerts are in `../deployment/observability.md` §6.
 |---|---|
 | `turnbase_sandbox_closed_total{reason}` | Game Host |
 | `turnbase_sandbox_live`, `turnbase_sandbox_start_seconds` | Game Host |
+| `turnbase_sandbox_slow_calls`: places taken now, of `max-slow-calls` | Game Host |
 | `turnbase_launcher_sandbox_ended_total{sandbox_end}` | Counted from the launcher's log, because the launcher has no network and cannot be scraped (`../deployment/observability.md` §7) |
 
 gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22-06`).
@@ -201,8 +218,10 @@ gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22
 | `turnbase.gamehost.runtime` | `espresso` | `sandbox` selects this runtime. No Espresso object exists in the process then |
 | `turnbase.gamehost.sandbox.socket` | `/run/turnbase-sandbox/launcher.sock` | The launcher's socket |
 | `turnbase.gamehost.sandbox.start-timeout` | `10s` | Longest wait for a sandbox to take its game |
+| `turnbase.gamehost.sandbox.max-slow-calls` | `8` | How many calls may be slow at once (§6) |
 
-`turnbase.gamehost.handler-timeout` and `turnbase.gamehost.context-idle-eviction` apply to both runtimes.
+`turnbase.gamehost.context-idle-eviction` applies to both runtimes. `turnbase.gamehost.handler-timeout` (5 s) is enforced by this one only
+(`game-host-internals.md` §12).
 
 ---
 
@@ -210,7 +229,7 @@ gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22
 
 `SandboxedGamesIT` builds the sandbox image, starts it with Testcontainers with the privileges in `launcher.yml`, and plays a hostile game
 (`HostileGame`) against it while a second room keeps playing. It covers the reach for files, network and launcher, process
-starts, forged and oversized replies, exhaustion of heap, native memory, threads and CPU, abandoned rooms, and recovery.
+starts, forged and oversized replies, exhaustion of heap, native memory, threads and CPU, abandoned rooms, more hanging rooms than may be slow, and recovery.
 `LauncherPrivilegesIT` attacks from inside the launcher's container, as if the launcher had been taken over; the cases only AppArmor
 stops are skipped where Docker has none, and run in CI.
 `SandboxWireTest` and `SandboxGameRuntimeTest` cover the frame format and the life cycle without gVisor.
@@ -223,7 +242,7 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 
 | Question | Item |
 |---|---|
-| A slow game may hold a Game Host thread for the 30 s handler timeout | `IMP-M22-04` |
+| Hanging games may occupy the platform's own threads | `IMP-M22-09` |
 | Kubernetes | `IMP-M22-07` |
 | Separate machines, simultaneous attacks | `IMP-M22-05` |
 | gVisor's own signals | `IMP-M22-06` |

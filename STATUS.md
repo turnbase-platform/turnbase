@@ -1,12 +1,13 @@
 ## Last Session Summary
 
-**Date:** 2026-12-22 (session 301): **`IMP-M22-03` done: the sandbox launcher runs with fewer privileges.**
+**Date:** 2026-12-22 (session 302): **`IMP-M22-04` done: games that hang can no longer slow down the other rooms on a Game Host in sandbox mode (not the default yet).**
 
-- **Privileges:** four Linux capabilities instead of six, each with what fails without it, plus seccomp and AppArmor profiles of its own. All in `turnbase-game-host/sandbox/`; `turnbase-platform` holds copies, kept equal by `scripts/sync-sandbox-files.sh`.
-- **Tested:** `LauncherPrivilegesIT` attacks from inside the launcher's container (15 cases, all run under AppArmor in CI); `SandboxedGamesIT` passes with exactly the same privileges (32 tests); Tic-Tac-Toe played on the local stack.
-- **Found:** without AppArmor, whoever takes over the launcher can change the host kernel's settings. Docker Desktop has no AppArmor, so sandboxes there are for development only ([`game-sandbox.md`](docs/specs/game-host/game-sandbox.md) §4).
-- **Image:** 772 MB to 247 MB, no shell; HIGH vulnerabilities 99 to 10, none CRITICAL. The ten are in gVisor's own build (Go 1.27.4); its release of 2026-12-21 does not fix them.
-- **Plan changed (owner):** Espresso is removed before the cloud work; ADR-0023 amended.
+- **Limit:** a game has 5 s to answer instead of 30 s. The platform's own deadline stays at 35 s, because the same call may first have to start the game.
+- **Bound:** at most 8 calls may be slow (over one second) at a time. With none free, the next slow room's sandbox is destroyed at once. Callers waiting for a busy room are bounded too, and refused with `ABORTED` ([`game-sandbox.md`](docs/specs/game-host/game-sandbox.md) §6).
+- **Tested with real gVisor:** five hanging rooms against a bound of two, and an honest move still answered within one second; ten resyncs to one hanging room, nine refused.
+- **Found:** Espresso never enforced the handler limit, although the documents said so. They now say it does not; `IMP-M22-07` removes Espresso.
+- **Found:** the platform has the same weakness on its own threads. Registered as `IMP-M22-09`, from reading the code, not yet shown by a test.
+- **Found:** the platform puts up to 100 sessions on a host, a launcher takes 16 sandboxes. Noted under `IMP-M22-07`.
 
 ## Current State
 
@@ -19,7 +20,7 @@
 
 ## Next Priorities
 
-- `IMP-M22-04`: a shorter handler limit, and a bound on the threads slow games hold.
+- `IMP-M22-09`: the same bound for the platform's threads.
 - Then `IMP-M22-07`: sandbox on local Kubernetes, sandbox the default, Espresso and GraalVM removed. It now comes
   **before** the cloud work (owner, 2026-12-22; ADR-0023 amended).
 - **Design the deployment part of M22** (ADR-0021), the way M21 was planned. `IMP-M22-05` needs the environment it creates.

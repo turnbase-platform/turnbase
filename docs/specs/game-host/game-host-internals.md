@@ -283,7 +283,7 @@ pod properties (§4.1); "Espresso" = a context-builder option (§4.2).
 | FR-CTX-001 context-per-version | Espresso | one `Context` per `ContextKey` | ✅ isolated heaps/statics |
 | FR-CTX-003 memory isolation across contexts | Espresso | separate context heaps | ✅ verified |
 | FR-CTX-006 no `System.exit` escape | Espresso | `java.ExitHost=false` (default) — guest `System.exit` disposes only the guest context | ✅ verified |
-| FR-CTX-008 handler CPU/wall-clock limit | Espresso | `Context.interrupt(deadline)`, escalate to `close(true)` | ✅ verified (~5 ms) |
+| FR-CTX-008 handler CPU/wall-clock limit | Espresso | `Context.interrupt(deadline)`, escalate to `close(true)` | ✅ verified in the spike (~5 ms); never built (§12) |
 | **FR-CTX-004 no filesystem** | **Container** | read-only root filesystem; only a `tmpfs` artifact-cache mount is writable (FR-SEC-003) | ❌ Espresso leaks — container required |
 | **FR-CTX-005 no network** | **Container** | egress `NetworkPolicy` allowing only Orchestration (gRPC), Artifact Store, Redis, health (FR-SEC-002) | ❌ Espresso leaks — container required |
 | **FR-CTX-007 per-context memory cap** | **Container** | pod cgroup memory limit (a *pod-wide* cap, not per-context; Oracle-only `sandbox.MaxHeapMemory` is not used — CON-001) | ❌ Espresso/CE lacks it |
@@ -344,7 +344,7 @@ changes for this note; it records what the design leans on.
 |-----------|--------------------------|------------------|
 | Heap/static isolation between game-version contexts (FR-CTX-001/003) | ✅ yes | Espresso |
 | `System.exit` containment (FR-CTX-006) | ✅ yes | Espresso (`java.ExitHost=false`) |
-| Handler wall-clock stop (FR-CTX-008) | ✅ yes | Espresso (`Context.interrupt`) |
+| Handler wall-clock stop (FR-CTX-008) | ✅ yes, but never built (§12) | Espresso (`Context.interrupt`) |
 | No filesystem access (FR-CTX-004) | ❌ **no** — guest read `/etc/passwd` with `IOAccess.NONE` | **Container**: read-only rootfs, non-root user |
 | No network access (FR-CTX-005) | ❌ **no** — guest opened a TCP connection | **Container**: egress `NetworkPolicy` |
 | Memory cap (FR-CTX-007) | ❌ **no** — `sandbox.MaxHeapMemory` is Oracle-GraalVM-only | **Container**: pod cgroup limit (pod-wide, not per context) |
@@ -437,7 +437,8 @@ Evidence and the tests behind each row:
 - **Per-session single-flight (FR-SESS-006).** The host serializes inputs for one
   session (never two concurrent invocations for the same session). **Different
   sessions run concurrently**, including within the same context (owner decision) —
-  see the interrupt caveat in §12.
+  see the interrupt caveat in §12. In sandbox mode a caller may wait for a busy session only for a limited time
+  ([`game-sandbox.md`](game-sandbox.md) §6); in Espresso mode it waits until the session is free.
 
 ### 6.3 Context eviction
 
@@ -577,7 +578,7 @@ keys Orchestration does write.
 2. If session not in local memory → load record from Redis (recovery, §9.3);
    NOT_FOUND if no record exists at all (terminal).
 3. Acquire the per-session single-flight lock (§6.2).
-4. bridge.process*(sessionId, record.stateJson, …) under the 30 s watchdog (§12).
+4. bridge.process*(sessionId, record.stateJson, …) under the handler timeout (§12).
 5. On OK: atomically write { stateJson', lastAppliedSequence = input.sequence,
    lastOutcome = OK, lastEffects = effects', lastFailure = null };
    then return ProcessResult(sequence, OK, effects').
@@ -859,8 +860,12 @@ scale-out is a config change, not a redesign (ADR-0001).
 **In a sandbox** a timeout, a crash or a broken reply ends that room's sandbox only, and the mapping is in
 [`game-sandbox.md`](game-sandbox.md) §7. The rest of this section is the Espresso mechanism and the kinds both share.
 
+> **Not built.** The Espresso watchdog described next does not exist in the code: with `runtime=espresso` nothing enforces the
+> handler timeout, and only the platform's own call deadline ends the wait. Found by `IMP-M22-04` and left so, because
+> `IMP-M22-07` removes Espresso. In sandbox mode the timeout is enforced and tested.
+
 **Handler timeout (FR-CTX-008).** Each invocation runs under a watchdog (default
-30 s, configurable, aligned with the GDK contract). On expiry the host calls
+5 s, configurable, aligned with the GDK contract). On expiry the host calls
 `Context.interrupt(graceDeadline)`; the invocation ends with a `PolyglotException`
 → `GAME_FAILURE_KIND_TIMEOUT`. If interrupt does not yield within an escalation
 grace, the host calls `Context.close(true)` → the context is destroyed →
@@ -952,7 +957,7 @@ All tunable via env/config, never hard-coded:
 
 | Setting | Default |
 |---------|---------|
-| handler timeout | 30 s |
+| handler timeout | 5 s (sandbox mode only, §12) |
 | interrupt→`close(true)` escalation grace | 5 s |
 | context idle-eviction timer | 5 min |
 | host memory-pressure eviction threshold | e.g. 80 % |

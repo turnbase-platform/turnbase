@@ -264,6 +264,7 @@ Two tiers, kept strictly separate:
 | `DEADLINE_EXCEEDED` | Call exceeded the deadline (set to the game timeout + overhead) | Treat as a processing failure; apply retry-limit semantics |
 | `RESOURCE_EXHAUSTED` | Message exceeded the configured size ceiling | Fail the session (oversized effect/state) |
 | `NOT_FOUND` | Session unknown and no Redis state. **Scoped to `ProcessInput` and `Resync` only** — `TerminateSession` returns `OK` for an unknown session (idempotency, above), so a retried teardown is never read as a hard failure | Permanently fail the session |
+| `ABORTED` | The session is still busy with an earlier call and the wait ended (`../game-host/game-sandbox.md` §6). The input was not run | Treat as a processing failure; apply retry-limit semantics. The host is healthy, so it is neither quarantined nor replaced |
 | `FAILED_PRECONDITION` | Context could not be loaded for the session | Fail the session |
 
 **Game-level failures → in-band `ProcessResult`.** When the game *code* fails (threw,

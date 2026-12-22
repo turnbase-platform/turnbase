@@ -577,7 +577,7 @@ enforce them, surfacing violations as the `GameFailureKind` values in
 | No external I/O | No network, filesystem, or external calls (CON-005). The only interaction is the in-process GDK Host invocation. | — (contract obligation; **enforced outside the JVM** by the game's gVisor sandbox, `../game-host/game-sandbox.md`; under the Espresso runtime by the container only, `../game-host/game-host-internals.md` §4) |
 | No self-initiated comms | A hook only produces output in response to an input (FR-PROC-003). Timers/delayed events must be derived from future actions, holding deadlines in state. | — |
 | Sequential processing | Inputs for a session are delivered one at a time, in arrival order (FR-PROC-001/002). Hooks need not be thread-safe across sessions but must not share state between sessions. | — |
-| Handler timeout | A hook must return within the configured budget (default **30 s**, NFR-REL-002). | `TIMEOUT` |
+| Handler timeout | A hook must return within the configured budget (default **5 s**, NFR-REL-002). Aim for well under one second: when many games are slow at once, a call that has run for a second may be ended early. | `TIMEOUT` |
 | State size | Serialized state ≤ **10 MB** (`game-contracts.md` NFR-SIZE-001, FR-STATE-004). | `STATE_TOO_LARGE` |
 | Effect payload size | Each serialized effect payload ≤ **10 MB** (NFR-SIZE-002). | `MALFORMED_OUTPUT` |
 | Valid output | Result must be non-null with a non-null state and well-formed effects. | `MALFORMED_OUTPUT` |

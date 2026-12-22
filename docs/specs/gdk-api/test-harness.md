@@ -186,7 +186,7 @@ difference:
 | Not covered | Where it bites |
 |---|---|
 | **Sandbox restrictions** | File, network, thread and `System.exit` calls succeed locally, fail in the Game Host (§2) |
-| **The handler timeout** | No 30-second watchdog. A slow handler runs to completion locally |
+| **The handler timeout** | No 5-second limit. A slow handler runs to completion locally |
 | **State size** | No 10 MB ceiling (`game-contracts.md` NFR-SIZE-001) |
 | **Concurrency** | One session, one player at a time through one thread. The platform's per-session single-flight lock is not exercised |
 | **Crash recovery** | State lives in a field, not Redis. A restart is a new game |
