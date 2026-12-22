@@ -16,7 +16,8 @@ Paths are relative to `docs/specs/`. A new open question gets a row here in the 
 |---|---|
 | `gdk-api/frontend-gdk-api.md` OQ-001 reconnection re-init | Resolved in the document: the iframe reloads, so the client receives a fresh `init` and then its per-viewer view. |
 | `game-host/game-host-internals.md` §18 OQ-5 eager or lazy reassignment | Resolved 2026-10-29 (`IMP-M18-12`): lazy. |
-| `game-host/game-host-internals.md` §18 OQ-6 twelve Espresso contexts per JVM | Resolved 2026-11-06 (`IMP-M20-18`): the host counts creations and retires at the limit. Goes away with Espresso (`IMP-M22-07`). |
+| `game-host/game-host-internals.md` §18 OQ-6 twelve Espresso contexts per JVM | Gone with Espresso (`IMP-M22-07`). |
+| `game-host/game-host-internals.md` §18 OQ-1 per-context memory, OQ-2 interrupting one session, OQ-3 sharing instances | Answered by one sandbox per room (ADR-0023): 384 MB each, killed on its own, nothing shared. |
 | `deployment/local-environment.md` §10 OQ-001 startup budget is a guess | Measured by `IMP-M20-17` (*Startup time* in the same document). The ≤ 30 s target holds; no CI assertion, because CI is not running. |
 
 ## Decisions for the owner
@@ -54,9 +55,6 @@ Paths are relative to `docs/specs/`. A new open question gets a row here in the 
 | `manifest/bundle-format.md` §11 OQ-003 no integrity digest | Schema or storage change; archive makes it repairable. | Community uploads open. |
 | `manifest/bundle-format.md` §11 OQ-004 harness cannot check `gdkApiVersion` offline | New public endpoint. | The harness is built. |
 | `manifest/bundle-format.md` §11 OQ-005 30 s upload budget unmeasured | Needs a real engine-based game. | Community uploads open. |
-| `game-host/game-host-internals.md` §18 OQ-1 per-context memory and FR-CTX-007 | Pod-level cap is enough; `loadtest/reports/2026-10-18-contexts.md` has the first numbers. | Phase C packs several versions per pod. |
-| `game-host/game-host-internals.md` §18 OQ-2 per-session interrupt isolation | Accepted for the MVP. | Cross-session density grows. |
-| `game-host/game-host-internals.md` §18 OQ-3 instance sharing | Memory optimisation. | Real games validate the no-mutable-field rule. |
 | `game-host/game-host-internals.md` §18 OQ-4 live-object state cache | Opt-in optimisation. | State (de)serialization nears the 30 s budget. |
 
 ## Load-test findings
@@ -67,5 +65,5 @@ What `loadtest/reports/SUMMARY.md` *What Phase C starts from* hands on (`IMP-M20
 |---|---|---|
 | Scaled `ramp-to-break` ceiling (170 pairs) is below the single instance's (220): Game Host cold start and scale-out flapping (NFR-ASC-006) | Needs a cloud-sized Game Host; the laptop's 1.5-CPU replicas are the bound. | M22 cluster exists. |
 | A Game Host SIGKILL and a graceful Platform delete each lose games (NFR-ASC-002, 007, FR-ASC-004): harness sync/retry budgets and recovery of a session whose host died | Recovery design is a Phase C change to the session protocol. | Phase C starts. |
-| Standby Game Host warm-up (`turnbase.gamehost.warmup-enabled` is off) and a Game Host scale-in that does not undo its scale-out inside a ramp | Tuning against real scale-out times. | M22 cluster exists. |
+| A Game Host scale-in that does not undo its scale-out inside a ramp | Tuning against real scale-out times. | M22 cluster exists. |
 | Not exercised: scale-in under a daily shape, FR-ASC-003 under load, the Platform thread step at the end of the `sustained-high` hold | Needs scenarios that do not exist yet. | A cloud run, or a thread count that keeps growing. |

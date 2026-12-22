@@ -15,8 +15,15 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="turnbase-game-host/sandbox"
-TARGET="turnbase-platform/deploy/compose/sandbox"
-FILES=(launcher.yml seccomp.json apparmor)
+COMPOSE="turnbase-platform/deploy/compose/sandbox"
+CHART="turnbase-platform/deploy/helm/turnbase/files"
+# source file, then its copy
+COPIES=(
+  "launcher.yml $COMPOSE/launcher.yml"
+  "seccomp.json $COMPOSE/seccomp.json"
+  "apparmor $COMPOSE/apparmor"
+  "seccomp.json $CHART/sandbox-seccomp.json" # a chart can only read files below its own directory
+)
 
 cd "$REPO_ROOT"
 
@@ -29,8 +36,9 @@ done
 
 if [[ "${1:-}" == "--check" ]]; then
   fail=0
-  for file in "${FILES[@]}"; do
-    diff -u --strip-trailing-cr "$SOURCE/$file" "$TARGET/$file" >&2 || fail=1
+  for copy in "${COPIES[@]}"; do
+    read -r file target <<<"$copy"
+    diff -u --strip-trailing-cr "$SOURCE/$file" "$target" >&2 || fail=1
   done
   if [[ $fail -ne 0 ]]; then
     echo "sync-sandbox-files: a copy differs. Change $SOURCE, then run scripts/sync-sandbox-files.sh." >&2
@@ -40,8 +48,9 @@ if [[ "${1:-}" == "--check" ]]; then
   exit 0
 fi
 
-mkdir -p "$TARGET"
-for file in "${FILES[@]}"; do
-  cp "$SOURCE/$file" "$TARGET/$file"
+mkdir -p "$COMPOSE" "$CHART"
+for copy in "${COPIES[@]}"; do
+  read -r file target <<<"$copy"
+  cp "$SOURCE/$file" "$target"
 done
-echo "sync-sandbox-files: refreshed $TARGET; commit it in turnbase-platform, then bump the ref here."
+echo "sync-sandbox-files: refreshed the copies in $COMPOSE and $CHART; commit it in turnbase-platform, then bump the ref here."

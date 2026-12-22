@@ -66,7 +66,7 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | `IMP-M22-04` | A shorter handler limit, and a bound on threads slow games hold | `turnbase-game-host`, `turnbase` | `IMP-M22-02` | DONE |
 | `IMP-M22-05` | The sandbox on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-07` | READY |
 | `IMP-M22-06` | gVisor's own metrics and runtime monitoring | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
-| `IMP-M22-07` | The sandbox is the default, Espresso is removed | `turnbase-game-host`, `turnbase-platform`, `turnbase` | `IMP-M22-03`, `IMP-M22-04` | WIP (session 303) |
+| `IMP-M22-07` | The sandbox is the default, Espresso is removed | `turnbase-game-host`, `turnbase-platform`, `turnbase` | `IMP-M22-03`, `IMP-M22-04` | DONE |
 | `IMP-M22-08` | An independent security review | `turnbase` | `IMP-M22-05`, `IMP-M22-06`, `IMP-M22-09`, `IMP-M22-10` | READY |
 | `IMP-M22-09` | A bound on platform threads hanging games hold | `turnbase-platform`, `turnbase` | `IMP-M22-04` | DONE |
 | `IMP-M22-10` | A room whose start hangs holds no socket threads | `turnbase-platform`, `turnbase` | `IMP-M22-09` | DONE |
@@ -96,8 +96,8 @@ whatever its own *Depends on* implies.
 
 Opened 2026-12-22 with its first part, the game sandbox: the owner accepted
 [ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md) after a prototype was measured. Every game is
-untrusted, official or not. The prototype is merged with Espresso still the default; the switch comes only after the
-same tests pass on separate machines. The deployment part (ADR-0021) is not designed yet.
+untrusted, official or not. The prototype was first merged beside Espresso; since `IMP-M22-07` the sandbox is the only
+runtime. The deployment part (ADR-0021) is not designed yet.
 
 **No public upload opens in this milestone.** `IMP-M22-08` produces the review such a decision needs, not the decision.
 
@@ -174,7 +174,8 @@ Today a forbidden call is known from the exit code only: that it happened, not w
 - **Read first:** `docs/specs/game-host/game-sandbox.md` §8; `docs/specs/deployment/observability.md` §5, §6, §7
 - **Satisfies:** `platform-architecture.md` FR-OBS-003, FR-OBS-005
 - **Done when:** memory and CPU per sandbox are in Prometheus, taken from outside the sandbox; an alert on a forbidden call
-  names the call and the game; the launcher still has no network.
+  names the call and the game; the launcher still has no network; the sandbox alerts, which today are provisioned in compose only,
+  also exist for the Helm deployment.
 
 ### IMP-M22-07 — The sandbox is the default, Espresso is removed
 
@@ -198,7 +199,7 @@ designed yet would keep the weaker runtime as the default. Games then need an x8
 ### IMP-M22-08 — An independent security review
 
 - **Repo:** `turnbase`. Umbrella-only, nothing to bump.
-- **Depends on:** `IMP-M22-05`, `IMP-M22-06`, `IMP-M22-09`
+- **Depends on:** `IMP-M22-05`, `IMP-M22-06`, `IMP-M22-09`, `IMP-M22-10`
 - **Read first:** ADR-0023; `docs/specs/game-host/game-sandbox.md`; `docs/specs/manifest/bundle-format.md` §1.1
 - **Satisfies:** `platform-architecture.md` FR-SEC-001
 - **Done when:** someone who built none of it has reviewed the launcher, the pipe, the reply checks, the Game Host, and side

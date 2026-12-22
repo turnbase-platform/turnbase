@@ -112,6 +112,6 @@ part worth reading is *Observed on the way*: a JVM can create only twelve Espres
 
 ADR-0023 was accepted on 2026-12-22, after the owner asked for faster game starts and for security to come
 first, and after a working prototype answered both. It ends the trust in official games that ADR-0006 rested on and
-replaces Espresso with one gVisor sandbox per room. Espresso remains the default until `IMP-M22-07`, so ADR-0005,
-0006 and 0019 still describe a default installation until then. The part worth reading is *What this does not
+replaces Espresso with one gVisor sandbox per room. `IMP-M22-07` removed Espresso the same day, so ADR-0005,
+0006 and 0019 describe a runtime that no longer exists. The part worth reading is *What this does not
 prove*.

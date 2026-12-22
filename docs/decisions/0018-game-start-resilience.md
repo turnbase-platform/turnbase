@@ -1,8 +1,8 @@
 # ADR-0018: Starting a game survives a cold, restarting or wedged Game Host, and says what it is doing
 
 - **Status:** Accepted
-- **Amended by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md): the boot stall of §2 is an Espresso fault. The supervisor and
-  the warm-up are reconsidered when `IMP-M22-07` removes Espresso
+- **Amended by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md): the boot stall of §2 was an Espresso fault. `IMP-M22-07`
+  removed Espresso, and the supervisor and the warm-up with it. The rest of this decision stands
 - **Date:** 2026-10-17
 - **Deciders:** Project owner
 - **Amends:** `../specs/flows/02-room-to-game-start.md` §E (steps 7 and 9), `../specs/api-design/room-websocket.md`

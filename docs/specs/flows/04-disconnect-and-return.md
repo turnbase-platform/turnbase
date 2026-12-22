@@ -87,7 +87,7 @@ reconnect and sweep cannot both take effect (`FR-EXPIRY-005`).
 identical deadline, and a boolean could not tell a stale actor *which* reservation it was acting on.
 The id doubles as the correlation id in logs and metrics.
 
-**Step 9 is read-only but not free.** It re-enters the guest VM under the session lock, which makes
+**Step 9 is read-only but not free.** It calls into the sandbox under the session lock, which makes
 it the most expensive frame a client can send — hence the strictest rate-limit bucket in the
 platform. Under a legitimate mass reconnect, N resyncs serialize behind one lock; that is
 `websocket.md` OQ-001, and the mitigation if it becomes a hotspot is caching the per-viewer view

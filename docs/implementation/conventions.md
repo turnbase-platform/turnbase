@@ -421,9 +421,8 @@ committed, pinned command named in its README (Maven: `license-maven-plugin` 2.8
 |---|---|
 | Apache-2.0, MIT (incl. MIT-0), BSD-2/3-Clause, ISC, 0BSD | everywhere |
 | EPL-2.0 / EDL-1.0 (BSD-3) | JVM jars (Jakarta APIs) |
-| UPL-1.0 | the game-host image (Truffle, Polyglot) |
 | OFL-1.1 | fonts, with the licence text shipped alongside — the frontend image serves it at `/licenses/` |
-| GPLv2 with the Classpath Exception | **runtime-only in the game-host image** (Espresso, `org.graalvm.polyglot`); as a library nowhere else. The JDK in the images is under it too |
+| GPLv2 with the Classpath Exception | the JDK in the images; as a library nowhere |
 | Unicode-3.0, CC0 / public domain, Bouncy Castle (MIT-style) | recorded as found (ICU4J, HdrHistogram, aopalliance, `bcprov`) |
 
 Anything else — above all a copyleft licence without a linking exception in something we distribute — is a
@@ -435,10 +434,9 @@ so they carry no OFL text.
 
 Both cost `IMP-M0-01` a red pipeline, and neither reproduces locally.
 
-- **GraalVM CE is set up by `graalvm/setup-graalvm`, not `actions/setup-java`.** The latter has no
-  `graalvm-community` distribution and fails with *"No supported distribution was found for input
-  graalvm-community"*. Use the same `21.0.2-graalce` the `.sdkmanrc` pins, so CI and a developer's
-  shell run the same JDK rather than two that merely agree today.
+- **The JDK in CI is the one `.sdkmanrc` pins**: Eclipse Temurin 21, by `actions/setup-java` with
+  `distribution: temurin`, so CI and a developer's shell run the same build line. (It was GraalVM CE until
+  `IMP-M22-07`, which needed an action of its own.)
 - **`buf breaking` needs a baseline that exists.** It runs on every push in `turnbase-common`,
   against `.git#ref=HEAD~1` — which requires `fetch-depth: 0`, since a shallow checkout has no
   previous commit to compare with. This was gated to pull requests only until 2026-09-05, because on
@@ -459,12 +457,12 @@ mechanism to merge them anyway — a bot's PR is a PR.
 **The `dependabot.yml` files are kept, not deleted, and this is the point.** Their `ignore` entries
 are the project's record of *why* five pins are deliberate — the protobuf-maven-plugin 5.x config
 rewrite, the `typescript-eslint` peer range that caps TypeScript below 6.1, Astryx's Beta
-codemod-only upgrades, jsdom's Node engine floor, the Espresso artifacts tied to a spike result (until `IMP-M22-07` removes them).
+codemod-only upgrades, jsdom's Node engine floor, the Java 21 base images.
 That reasoning outlives the freeze; deleting the files would discard it and leave five pins looking
 like neglect. **Keep landing new `ignore` entries in the same change as the pin they protect**, for
 the same reason.
 
-Two rules for those entries, both learned the hard way: **an exact-build pin** (Espresso, Astryx —
+Two rules for those entries, both learned the hard way: **an exact-build pin** (Astryx —
 "the build a spike verified") takes an `ignore` with no version floor, because a patch bump is still a
 different build and a `>=<major>` range does not cover it; and **verify that a `dependency-name`
 actually matches** — a docker entry never includes the registry host (`ghcr.io/…` does not match, the

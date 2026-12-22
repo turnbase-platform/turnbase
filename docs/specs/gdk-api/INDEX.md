@@ -66,8 +66,8 @@ developer-facing half of `docs/requirements/game-contracts.md`.
 
 ### Test harness
 
-- **The harness does not sandbox, and says so.** Embedding a guest JDK and a Truffle context in a
-  developer tool would trade a millisecond startup for a multi-hundred-megabyte download, to catch a
+- **The harness does not sandbox, and says so.** Running gVisor from a
+  developer tool would tie it to x86-64 Linux and make it a multi-hundred-megabyte download, to catch a
   class of mistake the platform catches anyway. It audits and warns instead.
 - **It serves two origins locally** (`localhost` and `game.localhost`). One origin would be simpler
   and would hide every mistake the origin separation exists to catch — a shell accepting `'*'`, or a

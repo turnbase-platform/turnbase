@@ -1,4 +1,4 @@
-// The same game under several game ids, so the Game Host holds several Espresso contexts (one per
+// The same game under several game ids, so the Game Host serves several games (one per
 // `{gameId}:{gameVersion}`). Pair i plays ids[i % ids.length]. Build the copies first: `loadtest/lib/bundles.sh`.
 // Usage: k6 run -e CONTEXT_IDS=<id>,<id>,<id>,<id> loadtest/scenarios/contexts.js
 // Env: CONTEXT_IDS (required, comma separated; each a playable game), PAIRS (50), DURATION (5m).

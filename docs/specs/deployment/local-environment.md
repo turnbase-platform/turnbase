@@ -13,7 +13,7 @@ only by reading prose in a spec that owns something else.
 
 ## 1. What runs
 
-Twelve long-running containers plus a one-shot MinIO init job. Six are the system, six are the
+Thirteen long-running containers plus a one-shot MinIO init job. Seven are the system, six are the
 observability stack that `platform-operations.md` OQ-003 puts inside the local environment because
 operating it is a stated learning goal. The observability set is wired in
 [`observability.md`](observability.md); this section only says what runs.
@@ -22,7 +22,8 @@ operating it is a stated learning goal. The observability set is wired in
 |---|---|---|---|
 | **Frontend** | `turnbase/frontend` (nginx) | `8080` — the platform origin's edge: the shell document and its static assets, and a reverse proxy to the monolith (below) | Platform Monolith |
 | **Platform Monolith** | `turnbase/platform` | `8080` HTTP + WS + game assets, `8081` management | Postgres, Redis, MinIO |
-| **Game Host** | `turnbase/game-host` | `9090` gRPC, `8081` management | Redis, MinIO, Platform Monolith (to register) |
+| **Game Host** | `turnbase/game-host` | `9090` gRPC, `8081` management | Redis, MinIO, Platform Monolith (to register), Sandbox launcher |
+| **Sandbox launcher** | `turnbase/game-sandbox` | none: it has no network, only a Unix socket shared with its Game Host. One per Game Host; in Kubernetes a sidecar in the same pod | — |
 | **PostgreSQL 16** | `postgres:16-alpine` | `5432` | — |
 | **Redis 7** | `redis:7-alpine` | `6379` | — |
 | **MinIO** | `pgsty/minio` (`IMP-GATE-73`) | `9000` S3 API, `9001` console | — |
@@ -184,7 +185,7 @@ RDB snapshot" to "the last second", for one line of configuration.
 |---|---|---|---|
 | 1 | Postgres, Redis, MinIO | `pg_isready` / `PING` / `mc ready` | everything |
 | 2 | Platform Monolith | Flyway complete, Postgres pool live, Redis reachable with the right eviction policy, `platform:sentinel` written | Game Host registration; all client traffic |
-| 3 | Game Host | game runtime ready (Espresso context factory, or the sandbox launcher's socket healthy), Redis reachable, artifact store reachable, `Register` acknowledged by the monolith | game *sessions* only |
+| 3 | Game Host | sandbox launcher healthy (it is started first), Redis reachable, artifact store reachable, `Register` acknowledged by the monolith | game *sessions* only |
 | 4 | Prometheus, Loki, Tempo, Grafana, Promtail, Alertmanager | own probes | nothing |
 
 ### The monolith's readiness must not depend on the Game Host
@@ -207,7 +208,7 @@ that window to "exceed Game Host registration and lease expiry". The budget:
 | Segment | Target | Measured against |
 |---|---|---|
 | Monolith container start → readiness | ≤ 30 s | JVM start + Flyway + pool warm |
-| Monolith readiness → Game Host `Register` acknowledged | ≤ 60 s | Game Host JVM + Espresso context factory |
+| Monolith readiness → Game Host `Register` acknowledged | ≤ 60 s | sandbox launcher + Game Host JVM |
 | **Total** | **≤ 90 s** | against a 120 s window — 30 s of margin |
 
 If registration has not completed 90 seconds after monolith readiness, that is a startup failure
@@ -283,19 +284,22 @@ Two things keep them honest:
 ```
 turnbase-platform/deploy/
 ├── compose/
-│   ├── docker-compose.yml            # the five core services
+│   ├── docker-compose.yml            # the core services
 │   ├── docker-compose.observability.yml
 │   ├── initdb/
 │   │   └── 01-roles.sql              # FR-CRED-005 two-role split
+│   ├── sandbox/                      # copies of the launcher settings, seccomp and AppArmor profiles
 │   └── .env.example
 └── helm/turnbase/
     ├── Chart.yaml
     ├── values.yaml                   # defaults = §7 defaults
     ├── values-local.yaml
+    ├── files/sandbox-seccomp.json    # another copy of the seccomp profile
     └── templates/
         ├── platform-{deployment,service,ingress,configmap,secret,hpa}.yaml
         ├── frontend-{deployment,service,configmap}.yaml
         ├── gamehost-{deployment,service,configmap}.yaml
+        ├── sandbox-node-profile.yaml     # DaemonSet: puts the seccomp profile on each node
         ├── postgres-{statefulset,service,pvc}.yaml
         ├── redis-{statefulset,service,configmap}.yaml
         ├── minio-{statefulset,service}.yaml
@@ -327,9 +331,14 @@ git clone --recurse-submodules https://github.com/turnbase-platform/turnbase && 
 #    Builds Tic-Tac-Toe and 7 Wonders Duel into target/seed-bundles/
 scripts/seed-bundles.sh
 
-# 2. The two images compose does not build (ADR-0012: the platform repo never reads a sibling path)
+# 2. The three images compose does not build (ADR-0012: the platform repo never reads a sibling path)
+(cd turnbase-game-host && ./mvnw package -DskipTests)
 docker build -t turnbase/game-host:dev turnbase-game-host
+docker build -f turnbase-game-host/sandbox/Dockerfile -t turnbase/game-sandbox:dev turnbase-game-host
 docker build -t turnbase/frontend:dev  turnbase-frontend
+
+#    Only where Docker uses AppArmor (most Linux servers, not Docker Desktop):
+sudo apparmor_parser -r turnbase-game-host/sandbox/apparmor
 
 # 3. Secrets, then the stack. `make env` copies deploy/compose/.env.example to .env if there is no
 #    .env (it never overwrites one); `make check-env` fails naming every required variable that
@@ -377,10 +386,11 @@ context, ingress-nginx on port 80, Helm 4.3). Run from `turnbase-platform`:
 # minio.appAccessKey must differ from minio.rootUser; auth.jwtKeySet is the JSON in the example's
 # comment with `secret` from `openssl rand -base64 32`.
 
-# the images, from the merged `master` (both Dockerfiles copy a jar built outside the image, so
+# the images, from the merged `master` (the Java Dockerfiles copy a jar built outside the image, so
 # `./mvnw package -DskipTests` comes first when `target/` is stale)
 docker build -t turnbase/platform:dev  turnbase-platform
 docker build -t turnbase/game-host:dev turnbase-game-host
+docker build -f turnbase-game-host/sandbox/Dockerfile -t turnbase/game-sandbox:dev turnbase-game-host
 docker build -t turnbase/frontend:dev  turnbase-frontend
 
 H=deploy/helm/turnbase
@@ -390,6 +400,14 @@ helm upgrade --install turnbase $H -f $H/values-local.yaml -f $H/values-local.se
 ```
 
 Then `http://turnbase.localhost` (port 80: `values-local.yaml` sets both origins without a port).
+
+**The sandbox launcher** is a second container in the Game Host pod, so `kubectl get pods` shows `2/2`. On the first install it may
+report one `CreateContainerError` until the chart's DaemonSet has written the seccomp profile to the node. `values-local.yaml`
+turns AppArmor off because Docker Desktop's kernel has none; everywhere else leave it on and load the profile on each node
+(`../game-host/game-sandbox.md` §4). Full games and attacks from inside a game were run on a local kind cluster on 2026-12-22.
+
+**The origin must carry the port the browser uses.** If the ingress is reached on another port than 80, set `origins.platform`
+with that port, otherwise the WebSocket handshake answers 403.
 
 **`platform.seed.bundlesHostPath` is a path in the Kubernetes node, not in your shell.** Under WSL 2
 the node cannot see the WSL file system: a Linux path fails with `hostPath type check failed: … is
@@ -704,40 +722,29 @@ asserts the difference at startup and refuses to boot if it does not hold.
 | Property | Default | Env | Source |
 |---|---|---|---|
 | `turnbase.gamehost.grpc.port` | `9090` | `TURNBASE_GAMEHOST_GRPC_PORT` | IMP-GATE-17 |
-| `turnbase.gamehost.runtime` | `espresso` | `TURNBASE_GAMEHOST_RUNTIME` | what runs games: `espresso`, or `sandbox` for a gVisor sandbox per room (ADR-0023, `game-sandbox.md` §9). `IMP-M22-07` changes the default |
-| `turnbase.gamehost.sandbox.socket` | `/run/turnbase-sandbox/launcher.sock` | `TURNBASE_GAMEHOST_SANDBOX_SOCKET` | the launcher's Unix socket; used with `runtime=sandbox` only |
+| `turnbase.gamehost.sandbox.socket` | `/run/turnbase-sandbox/launcher.sock` | `TURNBASE_GAMEHOST_SANDBOX_SOCKET` | the launcher's Unix socket; without a launcher behind it no game starts |
 | `turnbase.gamehost.sandbox.start-timeout` | `10s` | `TURNBASE_GAMEHOST_SANDBOX_START_TIMEOUT` | longest a sandbox may take to answer after it was asked for |
 | `turnbase.gamehost.sandbox.max-slow-calls` | `8` | `TURNBASE_GAMEHOST_SANDBOX_MAX_SLOW_CALLS` | how many calls may run, or wait for a busy room, longer than one second at the same time; `game-sandbox.md` §6 |
-| `turnbase.gamehost.handler-timeout` | `5s` | `TURNBASE_GAMEHOST_HANDLER_TIMEOUT` | FR-CTX-008; enforced with `runtime=sandbox` only (`game-host-internals.md` §12) |
-| `turnbase.gamehost.boot-timeout` | `20s` | `TURNBASE_GAMEHOST_BOOT_TIMEOUT` | longest a guest-JVM boot (warm-up or a new context) may run before the host declares itself wedged, deregisters and exits with code 70; `0` disables. `game-host-internals.md` §11, [ADR-0018](../../decisions/0018-game-start-resilience.md). Compose runs the service with `restart: unless-stopped` so the exit is followed by a fresh boot. The image's `docker/supervise.sh` entrypoint additionally kills, and respawns in place, a JVM that stops answering `/actuator/health/liveness` (`TURNBASE_SUPERVISOR_GRACE` 45 s, `TURNBASE_SUPERVISOR_FAILURES` 4, `TURNBASE_SUPERVISOR_PIDFILE` `/tmp/jvm.pid`, `TURNBASE_SUPERVISOR_MARKER` `/tmp/turnbase-wedged`, `TURNBASE_SUPERVISOR_MAX_DEATHS` 5, `TURNBASE_SUPERVISOR_WINDOW` 600 s) |
-| `turnbase.gamehost.max-concurrent-boots` | `2` | `TURNBASE_GAMEHOST_MAX_CONCURRENT_BOOTS` | most guest-JVM boots that run at once; further boots queue, fairly, and their `boot-timeout` starts when they get a permit, not when they queue (at least `1`). `game-host-internals.md` §6.1 |
-| `turnbase.gamehost.warmup-enabled` | `false` | `TURNBASE_GAMEHOST_WARMUP_ENABLED` | runs the throwaway warm-up session before `Register`. Off by default: with it on, 27.5 % of cold starts wedged on their first real guest boot (5 % with it off). `game-host-internals.md` §11 *Boot-wedge measurement* |
-| `turnbase.gamehost.wedge-marker` | `/tmp/turnbase-wedged` | `TURNBASE_GAMEHOST_WEDGE_MARKER` | file `HostWedge` writes on a wedged guest boot; `docker/supervise.sh` watches the same path (`TURNBASE_SUPERVISOR_MARKER`) and SIGKILLs and respawns the JVM at once. `game-host-internals.md` §11, [ADR-0018](../../decisions/0018-game-start-resilience.md) |
-| `turnbase.gamehost.interrupt-escalation-grace` | `5s` | `TURNBASE_GAMEHOST_INTERRUPT_ESCALATION_GRACE` | game-host-internals §15 |
+| `turnbase.gamehost.handler-timeout` | `5s` | `TURNBASE_GAMEHOST_HANDLER_TIMEOUT` | FR-CTX-008 (`game-host-internals.md` §12) |
 | `turnbase.gamehost.drain-period` | `30s` | `TURNBASE_GAMEHOST_DRAIN_PERIOD` | `IMP-M18-13`: after `SIGTERM` the host announces `draining` on its next heartbeat and keeps serving its sessions for up to this long (less when it holds none), then deregisters; the gRPC server stops after. Must fit in the pod's `terminationGracePeriodSeconds` (90 s) with the gRPC server's own wait |
-| `turnbase.gamehost.max-context-creations` | `12` | `TURNBASE_GAMEHOST_MAX_CONTEXT_CREATIONS` | `IMP-M20-18`: how many Espresso contexts one JVM can create in its lifetime (a glibc limit, measured at twelve). The creation past it answers `UNAVAILABLE` and the host drains, exits and is restarted by the supervisor. The warm-up context counts. `game-host-internals.md` §18 `OQ-6` |
 | `turnbase.gamehost.context-idle-eviction` | `5m` | `TURNBASE_GAMEHOST_CONTEXT_IDLE_EVICTION` | FR-CTX-009 |
-| `turnbase.gamehost.memory-pressure-threshold` | `80%` | `TURNBASE_GAMEHOST_MEMORY_PRESSURE_THRESHOLD` | FR-CTX-010 |
 | `turnbase.gamehost.redis-unavailable-window` | `60s` | `TURNBASE_GAMEHOST_REDIS_UNAVAILABLE_WINDOW` | game-host-internals §9.4 |
 | `turnbase.gamehost.retry-limit` | `3` | `TURNBASE_GAMEHOST_RETRY_LIMIT` | FR-FAIL-003 |
 | `turnbase.gamehost.grpc.max-message-size` | `32MB` | `TURNBASE_GAMEHOST_GRPC_MAX_MESSAGE_SIZE` | protocol doc |
-| `turnbase.gamehost.guest-java-home` | `/opt/graalvm-guest-jdk21` | `TURNBASE_GAMEHOST_GUEST_JAVA_HOME` | game-host-internals §15 |
 | `turnbase.gamehost.advertised-address` | *(absent)* | `TURNBASE_GAMEHOST_ADVERTISED_ADDRESS` | what `RegisterRequest.address` carries. Four-step resolution: a value containing `:` verbatim; otherwise the value plus `:` and `grpc.port`; blank or absent, the local host name plus the port; `localhost:` plus the port if the host name does not resolve. The chart sets it from the pod IP. An IPv6 literal must be bracketed with its port (`[fd00::1]:9090`); a bare one is unsupported. `orchestration-gamehost-protocol.md` *Addressing the Game Host pods* |
 | `turnbase.gamehost.orchestration-address` | `platform:8080` | `TURNBASE_GAMEHOST_ORCHESTRATION_ADDRESS` | IMP-GATE-09 |
-| `turnbase.gamehost.sdk-jar-path` | `/opt/turnbase/guest-bridge.jar` | `TURNBASE_GAMEHOST_SDK_JAR_PATH` | game-host-internals §4.2 |
 | `turnbase.gamehost.artifact-cache-dir` | `/var/lib/turnbase/game-host/artifact-cache` | `TURNBASE_GAMEHOST_ARTIFACT_CACHE_DIR` | FR-LOAD-003 |
 | `turnbase.gamehost.artifact-cache-size-limit` | `512MB` | `TURNBASE_GAMEHOST_ARTIFACT_CACHE_SIZE_LIMIT` | FR-LOAD-004 |
 
-**The sandbox launcher** (`turnbase/game-sandbox`) is a thirteenth container, present only with the overlay
-`deploy/compose/docker-compose.sandbox.yml`, which also sets `TURNBASE_GAMEHOST_RUNTIME=sandbox`. The overlay needs
-Docker 28 or later (`writable-cgroups`) on x86-64 and, where Docker uses AppArmor, the profile loaded first
+**The sandbox launcher** (`turnbase/game-sandbox`) is the container that creates the sandboxes. It needs
+an x86-64 machine with cgroup v2 and, where Docker uses AppArmor, the profile loaded first
 (`sudo apparmor_parser -r deploy/compose/sandbox/apparmor`; `../game-host/game-sandbox.md` §4). The launcher reads three variables:
 
 | Env | Default | Meaning |
 |---|---|---|
 | `SANDBOX_SOCKET` | `/run/turnbase-sandbox/launcher.sock` | where it listens |
 | `SANDBOX_POOL_SIZE` | `2` (compose: `TURNBASE_SANDBOX_POOL_SIZE`) | blank sandboxes kept ready for the next game |
-| `SANDBOX_MAX` | `16` | most sandboxes at once, the ready ones included |
+| `SANDBOX_MAX` | `50` (compose: `TURNBASE_MAX_SESSIONS_PER_HOST`, which also sets the Platform's per-host cap, §7.9) | most rooms at once; the ready sandboxes come on top |
 
 The heartbeat interval and lease TTL are **not** configured on the Game Host: they are handed to it
 in `RegisterResponse`, so the monolith owns both sides of the liveness contract and they cannot be
@@ -757,9 +764,9 @@ the Game Host does not read them.
 |---|---|---|---|
 | `turnbase.orchestration.heartbeat-interval` | `5s` | `TURNBASE_ORCHESTRATION_HEARTBEAT_INTERVAL` | `RegisterResponse.heartbeat_interval_seconds` |
 | `turnbase.orchestration.lease-ttl` | `15s` | `TURNBASE_ORCHESTRATION_LEASE_TTL` | `RegisterResponse.lease_ttl_seconds`; three intervals, under NFR-REL-002's 30 s |
-| `turnbase.orchestration.host-wait` | `40s` | `TURNBASE_ORCHESTRATION_HOST_WAIT` | how long each `CreateSession` attempt of a start waits for a Game Host to register, polling every 500 ms; covers a cold stack and a host being restarted after a wedge. `0` fails at once ([ADR-0018](../../decisions/0018-game-start-resilience.md)) |
+| `turnbase.orchestration.host-wait` | `40s` | `TURNBASE_ORCHESTRATION_HOST_WAIT` | how long each `CreateSession` attempt of a start waits for a Game Host to register, polling every 500 ms; covers a cold stack and a host being restarted. `0` fails at once ([ADR-0018](../../decisions/0018-game-start-resilience.md)) |
 | `turnbase.orchestration.quarantine-ttl` | `60s` | `TURNBASE_ORCHESTRATION_QUARANTINE_TTL` | how long a host that timed out a `CreateSession` is skipped by host selection, whichever way its lease stands |
-| `turnbase.orchestration.dispatch-deadline` | `35s` | `TURNBASE_ORCHESTRATION_DISPATCH_DEADLINE` | deadline on `CreateSession`/`ProcessInput`/`Resync`; must exceed `turnbase.gamehost.handler-timeout` (5s) by the transport overhead (`orchestration-gamehost-protocol.md` *Error model*). It is much longer because the same call may first have to start the game: a guest boot of up to 20 s, or two sandbox starts of up to 10 s each |
+| `turnbase.orchestration.dispatch-deadline` | `35s` | `TURNBASE_ORCHESTRATION_DISPATCH_DEADLINE` | deadline on `CreateSession`/`ProcessInput`/`Resync`; must exceed `turnbase.gamehost.handler-timeout` (5s) by the transport overhead (`orchestration-gamehost-protocol.md` *Error model*). It is much longer because the same call may first have to start the game: two sandbox starts of up to 10 s each |
 
 `TerminateSession`'s deadline is not configurable: it is a fixed 2 s
 (`orchestration-gamehost-protocol.md` *Processing semantics*), because it executes no game code.
@@ -776,9 +783,9 @@ PostgreSQL and Game Host figures (one Game Host replica of 2 CPU until `IMP-M18-
 
 **Game Host autoscaling and the budget as built (`IMP-M18-13`, session 253).** KEDA (chart pinned in `loadtest/install.sh`) owns the Game Host's replicas through a `ScaledObject` (`gamehost.autoscaling`): two triggers over the Platform's gauges in Prometheus, `max(turnbase_gamehost_sessions_utilization)` against 0.7 and `max(turnbase_gamehost_memory_max_percent)` against 85, `minReplicaCount` 2, `maxReplicaCount` 3, scale-out one pod per 60 s with no stabilisation, scale-in one pod per 120 s after 180 s. The sessions gauge is active sessions of non-draining hosts over hosts × the cap, so a load only scales the fleet once it holds more than 0.7 × 100 × hosts concurrent sessions: 170 and 185 pairs of `gamehost-scale.sh` sat at 0.65 to 0.77 and did not always cross (no third pod within 400 s in two runs), 200 pairs crossed within 70 s. The 1-CPU Game Host tripped the 20 s `BootWatchdog` when the third replica booted under load (`load-testing.md` finding 8), so the §4.4 fallback applies: **Game Host 1.5 CPU / 2 GiB**. A Platform at 3 × 1.5 CPU and a Game Host at 3 × 1.5 CPU are 4.5 + 4.5 + PostgreSQL 4 + Redis 1 = 14 CPU of requests, plus k6's 3 pinned cores = 17 of the node's 16: the two maxima are reached by different loads (CPU for the Platform, sessions for the Game Host) and the requests alone fit. Memory did not: at 2 GiB a replica, three Platform pods and three Game Hosts plus PostgreSQL (2 GiB), Redis and the system pods are 15.4 GiB of requests against 15.1 GiB allocatable, and the third Game Host stayed `Pending` (`Insufficient memory`) for minutes while the Platform's third pod held the memory: seen in the run that timed out at 241 s (`FailedScheduling` in the pod's events), and probably the 210 s wait of the first run too (no events were kept then). The Platform is therefore **1.5 CPU / 1536 Mi** (it used 750 Mi at rest; heap is 70 % of the limit). A host whose lease lapses without a deregistration (a pod removed hard) leaves its `host:` entry behind but is excluded from every gauge (`HostRegistry.loads()` checks the lease; `GameHostRegistryServerIT` asserts it).
 
-**Per-host session cap (`IMP-M18-11`).** `turnbase.orchestration.max-sessions-per-host` (`TURNBASE_ORCHESTRATION_MAX_SESSIONS_PER_HOST`, FR-SCALE-005) defaults to **100**. Sizing: in the `m18-baseline` report one Game Host of 2 CPU carried 165 to 170 sessions at the abort using about 1.2 of its 2 cores, so a Phase B replica of 1 CPU is sized at about 100, which leaves headroom for the guest start burst. A host at the cap is skipped by selection (`game-host-internals.md` §11); the cap is read from the `activeSessions` the host last heartbeated, so it is approximate between heartbeats.
+**Per-host session cap (`IMP-M18-11`).** `turnbase.orchestration.max-sessions-per-host` (`TURNBASE_ORCHESTRATION_MAX_SESSIONS_PER_HOST`, FR-SCALE-005) defaults to **50** and is the same number as the launcher's `SANDBOX_MAX` (§7.8), so a host is never chosen for a room it has no sandbox for. Sizing (`IMP-M22-07`): a quiet game takes about 50 MB, so 50 rooms take about 2.5 GB beside the Game Host; a game may use up to 384 MB, so on a smaller machine lower the number. It was 100 while games shared one process; the load tests before December 2026, and the autoscaling figures above, were measured with that. A host at the cap is skipped by selection (`game-host-internals.md` §11); the cap is read from the `activeSessions` the host last heartbeated, so it is approximate between heartbeats.
 
-**Warm hosts (`IMP-M18-13`).** `turnbase.orchestration.warm-hosts` (`TURNBASE_ORCHESTRATION_WARM_HOSTS`) defaults to **2**: while fewer hosts than this hold a game's context, a new session goes to a cold host below its cap, so the second replica is warmed by a real start and a drain or failover does not meet a cold boot.
+**Warm hosts (`IMP-M18-13`).** `turnbase.orchestration.warm-hosts` (`TURNBASE_ORCHESTRATION_WARM_HOSTS`) defaults to **2**: while fewer hosts than this hold a game's context, a new session goes to a cold host below its cap, so a game's first rooms are spread over two hosts. It was made for the slow cold starts of the Espresso runtime; with sandboxes it saves only the download of the JAR.
 
 **Platform autoscaling (`IMP-M18-10`).** Both overlays render the HPA (`platform.autoscaling`): CPU utilisation
 target 40 % of the 1.5-CPU request, `minReplicas` 2, `maxReplicas` 3, scale-out at one pod per 30 s with no
@@ -914,7 +921,7 @@ the 35 s dispatch deadline and the 10 s lease TTL, starts them again, and assert
 
 It also asserts that exactly one liveness lease exists afterwards, a new incarnation, that `room:G:pod` names it,
 and that the Game Host registers again. `--kill` replaces `SIGTERM` with `SIGKILL` (the crash path). Both
-variants pass. Prerequisites are those of the `run-turnbase` skill (the three `:dev` images, seed bundles,
+variants pass. Prerequisites are those of the `run-turnbase` skill (the four `:dev` images, seed bundles,
 `turnbase-game-tictactoe/node_modules/ws`); it uses one guest account, so it can run five times an hour per IP.
 
 **The order of the stop matters, and the test stops the Platform first.** The Platform's drain tags the sockets it
@@ -946,9 +953,8 @@ CDS is rejected for both services. The archive is written at JVM exit into the c
 filesystem, so a Kubernetes pod, which is replaced and never restarted, never reuses it: the gain exists
 only where containers are restarted in place. Running it beside the OpenTelemetry agent needs
 `-XX:+UnlockDiagnosticVMOptions -XX:+AllowArchivingWithJavaAgent`, and without that flag the JVM exits 1 and
-the container crash-loops. On the Game Host the dump at shutdown ran past the supervisor's four silent
-probes, which SIGKILLed the JVM mid-dump (exit 137) and never produced the archive; the Truffle classes
-dominate its start in any case. A build-time archive would avoid both problems but needs a training run that
+the container crash-loops. The Game Host was measured with Espresso still in
+it, so that result says nothing about today's image. A build-time archive would avoid the first problem but needs a training run that
 boots the application, which needs PostgreSQL and Redis inside `docker build`; not worth a 1 s gain. Revisit
 if the platform start is ever on a request path (scale-to-zero).
 
@@ -959,9 +965,7 @@ if the platform start is ever on a request path (scale-to-zero).
 - **No HPA.** `FR-SCALE-*` is post-MVP (ADR-0001 §5). The chart has a template for it, disabled.
 - **No cloud manifests.** ADR-0001 §4. The Helm chart's values are the seam: a cloud deployment
   changes `values-*.yaml`, not templates.
-- **No gVisor `RuntimeClass`, and no sandbox launcher in the Helm chart yet.** gVisor runs inside the launcher's
-  container (§7.8), so the cluster needs no runtime class. Kubernetes support is `IMP-M22-07`; until then the chart
-  runs Espresso.
+- **No gVisor `RuntimeClass`.** gVisor runs inside the launcher's container (§7.8), so the cluster needs no runtime class.
 - **No separate Redis instances per concern.** `platform-operations.md` OQ-001 resolved this: one
   instance for game state, leases, rate limits and caching. ADR-0008's note about "a dedicated logical
   database for ownership keys" is the escalation if `noeviction` ever has to be relaxed.

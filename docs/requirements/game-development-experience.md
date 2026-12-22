@@ -4,8 +4,8 @@ This document defines the requirements for the Game Development Kit (GDK), game 
 
 > **Current scope ([ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)):** the platform hosts
 > **official Java games only**, and uploads of game backends are closed. Not because official games are trusted,
-> since no game is, but because the gVisor sandbox that makes a stranger's game safe to run is not yet the default
-> and has not been reviewed independently (`IMP-M22-07`, `IMP-M22-08`). The upload and packaging requirements
+> since no game is, but because the gVisor sandbox that makes a stranger's game safe to run has not
+> been reviewed independently (`IMP-M22-08`). The upload and packaging requirements
 > below describe the full target design; today they apply to the official deployment path and to frontend assets.
 > Backends in other languages need a GDK and a runtime inside the sandbox; neither exists.
 
@@ -187,14 +187,14 @@ not a presentation detail (see FR-ASSET-001). Realized by
 | CON-004 | Game state serialization uses JSON. The GDK Host handles serialization transparently; game developers work with plain objects. |
 | CON-005 | The manifest is the single source of truth for all game metadata. Metadata changes that require a new version (team templates, capability flags, parameters, tags) can only be updated via a new bundle upload, as defined in `game-catalog.md` FR-GAME-008. |
 | CON-006 | The game frontend is served within a platform-controlled HTML shell that injects the FE GDK. The game bundle contains only the JS/CSS/asset build output, not an HTML file. |
-| CON-007 | Game backend code must target Java 21. Games run on Java 21, in a sandbox as under Espresso; Java 22+ APIs are unavailable at runtime. The GDK artifact is compiled targeting Java 21 bytecode. |
+| CON-007 | Game backend code must target Java 21. Games run on Java 21; Java 22+ APIs are unavailable at runtime. The GDK artifact is compiled targeting Java 21 bytecode. |
 
 ---
 
 ## Out of Scope
 
 - Game contracts protocol details (defined in `game-contracts.md`)
-- Game Host implementation, Truffle context management, container lifecycle (Platform Architecture document)
+- Game Host implementation, sandbox management, container lifecycle (Platform Architecture document)
 - Platform UI for game management, catalog, and detail pages (defined in `game-catalog.md`)
 - API token management and CLI authentication for programmatic uploads (future specification)
 - GDK API cross-major-version compatibility strategy (future specification)

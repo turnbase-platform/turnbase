@@ -20,7 +20,7 @@ ready="$(kubectl get nodes docker-desktop --no-headers 2>/dev/null | awk '{print
 helm version --short >/dev/null 2>&1 || fail "helm version"
 k6 version >/dev/null 2>&1 || fail "k6 version"
 
-for img in turnbase/platform:dev turnbase/game-host:dev turnbase/frontend:dev; do
+for img in turnbase/platform:dev turnbase/game-host:dev turnbase/game-sandbox:dev turnbase/frontend:dev; do
   docker image inspect "$img" >/dev/null 2>&1 || fail "docker image $img is missing (docker build -t $img <component>)"
 done
 

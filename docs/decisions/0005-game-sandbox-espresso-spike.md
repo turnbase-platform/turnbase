@@ -1,8 +1,7 @@
 # ADR-0005: Game sandbox — Espresso spike gates the Game Host spec
 
 - **Status:** Accepted
-- **Superseded by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md) as the choice of runtime. Espresso remains the default
-  until `IMP-M22-07` removes it
+- **Superseded by:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md) as the choice of runtime. `IMP-M22-07` removed Espresso
 - **Date:** 2026-07-10
 - **Deciders:** Project owner
 - **Source:** MVP Readiness Review 2026-07-02 — blocker GAME-I1, strategic decision #6, and #6 (startup NFR deferral)

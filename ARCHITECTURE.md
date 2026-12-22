@@ -6,7 +6,7 @@ Where each part of the system lives. Per-service code maps (checked by
 | Repository | Map |
 |---|---|
 | `turnbase-platform` | [turnbase-platform/ARCHITECTURE.md](turnbase-platform/ARCHITECTURE.md) — the Platform Monolith |
-| `turnbase-game-host` | [turnbase-game-host/ARCHITECTURE.md](turnbase-game-host/ARCHITECTURE.md) — isolated game execution (Espresso, or a gVisor sandbox per room) |
+| `turnbase-game-host` | [turnbase-game-host/ARCHITECTURE.md](turnbase-game-host/ARCHITECTURE.md) — isolated game execution (a gVisor sandbox per room) |
 | `turnbase-frontend` | [turnbase-frontend/ARCHITECTURE.md](turnbase-frontend/ARCHITECTURE.md) — the SPA |
 | `turnbase-sdk` | [turnbase-sdk/ARCHITECTURE.md](turnbase-sdk/ARCHITECTURE.md) — the public GDK |
 

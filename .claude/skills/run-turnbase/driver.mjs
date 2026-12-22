@@ -12,7 +12,8 @@ const WebSocket = require("ws");
 
 const GAME = "2cc66e36-52e6-4144-9a10-09d09c982ce4";
 const HOST = process.env.PLATFORM_HOST ?? "turnbase.localhost:8080";
-const BASE = process.env.PLATFORM_URL ?? "http://127.0.0.1:8080";
+// Node's fetch may replace a Host header it is given, so the address itself has to name the platform host.
+const BASE = process.env.PLATFORM_URL ?? `http://${HOST}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (m) => { console.error("FAIL: " + m); process.exit(1); };
 

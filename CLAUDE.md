@@ -15,7 +15,7 @@ TurnBase is a platform for hosting and playing multiplayer games online. It prov
 
 ## Current Phase
 
-**Phase 1 — Implementation**, under way; **M22 is open** with its game-sandbox part ([ADR-0023](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game is untrusted and gets a gVisor sandbox of its own; merged, Espresso still the default until `IMP-M22-07`). Its cloud deployment part (ADR-0021) still needs planning. M21 (public release) closed 2026-11-08: every repository is public (Apache-2.0) and `0.1.0` of `turnbase-common` and `turnbase-sdk` is released on GitHub Pages / Releases ([ADR-0022](docs/decisions/0022-distribution-on-github.md)).
+**Phase 1 — Implementation**, under way; **M22 is open** with its game-sandbox part ([ADR-0023](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game is untrusted and gets a gVisor sandbox of its own, the only runtime since `IMP-M22-07`). Its cloud deployment part (ADR-0021) still needs planning. M21 (public release) closed 2026-11-08: every repository is public (Apache-2.0) and `0.1.0` of `turnbase-common` and `turnbase-sdk` is released on GitHub Pages / Releases ([ADR-0022](docs/decisions/0022-distribution-on-github.md)).
 The register ([`registry.md`](docs/implementation/registry.md)) holds the open items and
 [STATUS.md](STATUS.md) the progress; closed milestones are in `docs/implementation/archive/`.
 
@@ -32,7 +32,7 @@ specification, not in code — use the **`spec-defect`** skill.
 | Layer | Technology | Notes |
 |-------|-----------|-------|
 | Platform Monolith | Java 21, Spring Boot 4.1+ | Migrated from 3.5 by milestone M11 ([ADR-0016](docs/decisions/0016-spring-boot-4-migration.md)). Host-side JSON is Jackson 3 (`tools.jackson`); only GA Boot releases, never milestones/RCs |
-| Game Host service | Java 21, Spring Boot 4.1+, GraalVM CE for JDK 21 + Truffle | Host JVM is Java 21; game code runs in Espresso (Java 21 guest), or with `turnbase.gamehost.runtime=sandbox` in one gVisor sandbox per room (stock Java 21). No CE build exists for JDK 23; the earlier "CE 23" label was the deprecated GraalVM product-version scheme. |
+| Game Host service | Java 21 (Temurin), Spring Boot 4.1+, gVisor | Runs no game code itself: each room's game gets a gVisor sandbox (stock Java 21), made by a separate launcher container. x86-64 only |
 | Game backends (SDK) | Java 21 (max) | Untrusted, official or not (ADR-0023); must not use Java 22+ APIs |
 | Frontend (platform) | React 19, TypeScript | Clean, responsive, modern |
 | Design system | [Astryx](https://github.com/facebook/astryx) (`@astryxdesign/core`) + the TurnBase theme | Astryx is Meta's open-source design system — 150+ components, MIT, React 19+. **Pin exact versions; it is Beta.** The look is TurnBase's own — a custom theme built with `astryx theme build` and committed, Light/Dark/Auto, Figtree + Pixelify Sans self-hosted ([ADR-0017](docs/decisions/0017-turnbase-visual-identity.md), amending 0013 §4). Look components up with `npm run astryx -- component <Name>` or the `astryx` MCP server, never from a list in this repo ([ADR-0013](docs/decisions/0013-astryx-design-system.md)) |
@@ -54,7 +54,7 @@ TurnBase lives under the **[turnbase-platform](https://github.com/turnbase-platf
 | [`turnbase-common`](https://github.com/turnbase-platform/turnbase-common) | Internal shared library: gRPC stubs, internal models | `io.github.turnbase-platform:turnbase-grpc` (Maven) |
 | [`turnbase-sdk`](https://github.com/turnbase-platform/turnbase-sdk) | Public GDK: `TurnBaseGame` interface, effect/input types, TS types | `io.github.turnbase-platform:turnbase-sdk` (Maven) + npm package |
 | [`turnbase-platform`](https://github.com/turnbase-platform/turnbase-platform) | Platform Monolith (Spring Boot 4.1+) | Docker image |
-| [`turnbase-game-host`](https://github.com/turnbase-platform/turnbase-game-host) | Game Host (GraalVM CE for JDK 21 + Truffle) and the gVisor sandbox launcher (`sandbox/`) | Two Docker images |
+| [`turnbase-game-host`](https://github.com/turnbase-platform/turnbase-game-host) | Game Host and the gVisor sandbox launcher (`sandbox/`) | Two Docker images |
 | [`turnbase-frontend`](https://github.com/turnbase-platform/turnbase-frontend) | Platform frontend (React 19, TypeScript) | Docker image / static assets |
 | [`turnbase-game-tictactoe`](https://github.com/turnbase-platform/turnbase-game-tictactoe) | First official game (`IMP-M3-10`) — a **consumer** of the published SDK, not a platform component | Game bundle (`<gameId>.zip`) |
 | [`turnbase-game-7wonders-duel`](https://github.com/turnbase-platform/turnbase-game-7wonders-duel) | Second official game (base game complete, React frontend; credits its original authors) — a **consumer** of the published SDK, not a platform component | Game bundle (`<gameId>.zip`) |

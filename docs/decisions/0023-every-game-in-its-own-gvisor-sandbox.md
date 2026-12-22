@@ -11,11 +11,9 @@
 - **Executed by:** milestone **M22** in [`registry.md`](../implementation/registry.md) (`IMP-M22-01…08`)
 - **Designed in:** [`game-sandbox.md`](../specs/game-host/game-sandbox.md)
 
-> **Accepted is not the same as switched on.** The sandbox runtime is in the Game Host, but Espresso stays the
-> default until `IMP-M22-07`. Until then a default installation still runs official games in Espresso, and uploads stay
-> closed.
+> **In force.** `IMP-M22-07` made the sandbox the only runtime on 2026-12-22 and removed Espresso. Uploads stay closed.
 >
-> **Amended 2026-12-22 (owner):** `IMP-M22-07` no longer waits for the deployed environment. Espresso goes once the launcher
+> **Amended 2026-12-22 (owner):** `IMP-M22-07` did not wait for the deployed environment. The condition was that the launcher
 > has fewer privileges (`IMP-M22-03`), slow games are bounded (`IMP-M22-04`) and the sandbox has run on a local Kubernetes.
 > The measurements on separate machines (`IMP-M22-05`) follow, and uploads still wait for the review (`IMP-M22-08`).
 > Two consequences are accepted: there is no other runtime to switch back to, and games run on x86-64 machines only.
@@ -108,14 +106,14 @@ database connection, the room lock and the platform's deadline sweep. The platfo
 - **Gained:** the isolation that `platform-architecture.md` FR-CTX-003 to FR-CTX-008 ask for and ADR-0006 waived; starts well inside
   the target; and no more twelve-context limit or Espresso boot hang.
 - **Memory grows per room**, not per game version, so capacity planning changes.
-  `SANDBOX_MAX` (16 in the prototype) caps the live sandboxes on one launcher.
+  `SANDBOX_MAX` (16 in the prototype, 50 since `IMP-M22-07`) caps the live sandboxes on one launcher.
 - **Static state is no longer shared** between rooms of one game version. The `TurnBaseGame` contract is unchanged, and both
   official games ran without changes.
 - **A new privileged component** has to be built, patched and watched. gVisor updates become security updates.
 - **JavaScript and Python** games need a runtime inside the sandbox instead of a Truffle language in the Game Host.
 - **GraalVM is no longer needed.** ADR-0006 chose it so that one Game Host could run several languages. That still holds
   without it: the Game Host, the launcher and the pipe are the same for every language, and a language adds a runner and
-  a runtime inside the sandbox, and an SDK. Espresso, its boot watchdog and the GraalVM base image are removed in
+  a runtime inside the sandbox, and an SDK. Espresso, its boot watchdog and the GraalVM base image were removed in
   `IMP-M22-07`.
 
 ## Work

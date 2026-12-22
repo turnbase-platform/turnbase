@@ -56,10 +56,9 @@ own JVM.
 That is a deliberate divergence from production and it is the harness's largest limitation, so it is
 stated plainly rather than buried: **the harness does not sandbox.**
 
-**On the platform every game will run in a gVisor sandbox** ([ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md),
+**On the platform every game runs in a gVisor sandbox** ([ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md),
 [`../game-host/game-sandbox.md`](../game-host/game-sandbox.md)) with no network, no writable disk, 384 MB of memory and
-one CPU, where starting a process gets the game killed. Until `IMP-M22-07` the default is still Espresso, which stops
-`System.exit` and little else: the container around it does the rest.
+one CPU, where starting a process gets the game killed.
 
 The practical consequence for a game developer: **a game that reads a file, opens a socket or starts a
 process may work in the harness and still be killed on the platform.** Do not treat "it ran" as "it is
@@ -69,8 +68,8 @@ contract is `game-contracts.md` CON-005, not whatever your local stack happens t
 This section says so at length because §1 makes truthfulness the harness's stated design constraint:
 a rule the harness enforces differently from the platform is worse than a rule it does not enforce,
 and the same applies to a rule it *describes* differently. The alternative —
-embedding a guest JDK and a Truffle context in a developer tool — would make the harness a
-multi-hundred-megabyte download that starts in seconds instead of milliseconds, to catch a class of
+running gVisor and a second JVM from a developer tool — would tie the harness to x86-64 Linux and make it a
+multi-hundred-megabyte download, to catch a class of
 mistake that the platform catches anyway, at upload or at first invocation.
 
 What the harness does instead is **warn**: it runs with a `SecurityManager`-equivalent audit hook

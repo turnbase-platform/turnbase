@@ -165,7 +165,7 @@ The validated bundle is unpacked into `/g/{gameId}/{version}/`
 |---|---|---|
 | 1 | Monolith | Room created; `room.game_version` pinned from `game.active_version_id` at that moment |
 | 2 | Monolith | `START_GAME` → `CreateSession(gameId, version, …)` |
-| 3 | Game Host | Gives the session its runtime (its own sandbox, or a shared Espresso context for `(gameId, version)`); fetches the JAR from the artifact store through its cache |
+| 3 | Game Host | Gives the session a sandbox of its own; fetches the JAR from the artifact store through its cache |
 | 4 | Game runtime | Loads the game's classes; `onInit` at sequence 0 |
 | 5 | Client | Loads `gameFrontendUrl` into a sandboxed iframe; the shell's trusted postMessage origin is exactly `new URL(gameFrontendUrl).origin` |
 

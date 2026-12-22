@@ -2,15 +2,14 @@
 
 Implementation-level design for the **Game Host** service and the **Orchestration
 Service execution pipeline** that pairs with it: how a Java game backend is loaded
-into an Espresso context, invoked through the GDK Host, has its state persisted, and
+into a sandbox, invoked through the GDK Host, has its state persisted, and
 how the resulting effects are delivered exactly once — across normal operation,
 timeouts, failures, and crashes.
 
-> **Two runtimes ([ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)).** The Game Host can
-> also run each room's game in a gVisor sandbox: [`game-sandbox.md`](game-sandbox.md). Espresso, described here, is
-> the default until `IMP-M22-07` removes it. What is shared and stays: §3.3 to §3.5 (the calls and their JSON), §5, §7.1,
-> §7.2, §8 to §10, §11 except the warm-up and boot wedge, §13. What applies to Espresso only: §4, §6.1, §6.3, §7.3,
-> the warm-up and wedge parts of §11, the interrupt mechanism of §12, and `OQ-1`, `OQ-2`, `OQ-3` and `OQ-6` of §18.
+> **What runs a game** is in [`game-sandbox.md`](game-sandbox.md): one gVisor sandbox per room, never this process
+> ([ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)). Until `IMP-M22-07` games ran in GraalVM
+> Espresso contexts inside the Game Host. What was specific to that is gone from this document; section numbers were kept,
+> because other documents cite them. ADR-0005, ADR-0018 and ADR-0019 hold the reasoning and the measurements.
 
 This spec realizes the *server side* of
 [`../internal-grpc/gamehost.proto`](../internal-grpc/gamehost.proto) and the
@@ -26,10 +25,8 @@ the document that closes review blockers **GAME-I1/I2** (Game Host internals),
   and [`../internal-grpc/orchestration-gamehost-protocol.md`](../internal-grpc/orchestration-gamehost-protocol.md).
 - **Developer surface honored:** [`../gdk-api/backend-gdk-api.md`](../gdk-api/backend-gdk-api.md)
   (`TurnBaseGame`, effects, `GameOutcome`, determinism contract).
-- **Decisions:** [`../../decisions/INDEX.md`](../../decisions/INDEX.md) —
-  ADR-0023 (one gVisor sandbox per room, replaces the Espresso runtime), and the ones the
-  Espresso runtime was built on: ADR-0005, ADR-0006, ADR-0018, ADR-0019.
-- **Spike evidence:** [`../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md`](../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md).
+- **Decisions:** [`../../decisions/INDEX.md`](../../decisions/INDEX.md) — ADR-0023 (one gVisor sandbox per room), ADR-0018
+  (retries when a start fails).
 
 ---
 
@@ -37,12 +34,8 @@ the document that closes review blockers **GAME-I1/I2** (Game Host internals),
 
 **In scope**
 
-- Game Host process internals: Espresso context topology and lifecycle (FR-CTX-*),
-  session & instance model (FR-SESS-*), the GDK Host (guest bridge + host shim) and
-  the JSON serialization boundary, guest classpath / JDK-21 packaging, artifact
-  loading (FR-LOAD-*), registration/health (FR-REG-*), observability (FR-OBS-*).
-- The FR-CTX isolation requirements mapped to the **concrete, spike-verified**
-  mechanism that enforces each (§4).
+- Game Host process internals: session & instance model (FR-SESS-*), the GDK Host (host side + guest bridge) and
+  the JSON serialization boundary, artifact loading (FR-LOAD-*), registration/health (FR-REG-*), observability (FR-OBS-*).
 - The Orchestration Service **execution pipeline**: per-session action queue and
   sequence allocation (FR-ROUTE-*), the idempotency/exactly-once machinery
   (FR-FAIL-004), Game Host selection & routing (FR-ORCH-*), effect fan-out to the
@@ -56,70 +49,61 @@ the document that closes review blockers **GAME-I1/I2** (Game Host internals),
 | The gRPC message shapes, topology, error-model, message-size rules | [`../internal-grpc/`](../internal-grpc/INDEX.md) (settled) |
 | The `TurnBaseGame` API, contexts, effects, `GameOutcome`, determinism rules | [`../gdk-api/backend-gdk-api.md`](../gdk-api/backend-gdk-api.md) (settled) |
 | **Client-facing** realization of effect delivery — STOMP topics, `/user/queue/game`, the game-event envelope/catalogue, client-side dedup by `(sequence, index)`, the `Resync`-based catch-up flow, action-send authorization | [`../api-design/websocket.md` § Game Session Protocol](../api-design/websocket.md#game-session-protocol) (GAME-B1/I4/I6) — this spec stops at *"Orchestration hands effect E to the WebSocket Gateway, addressed to recipient set R, tagged with `sequence` N"* |
-| The gVisor sandbox runtime | [`game-sandbox.md`](game-sandbox.md) |
+| The sandbox and its launcher (FR-CTX-*), limits, failures of a sandbox | [`game-sandbox.md`](game-sandbox.md) |
 | Cluster provisioning, NetworkPolicy YAML, IaC | [`../deployment/`](../deployment/INDEX.md) — this spec states the *required container properties* (§4) but not how they are provisioned |
 | Manifest validation, bundle/upload pipeline | [`../manifest/`](../manifest/INDEX.md) + upload-pipeline spec (planned) |
 
-**Trust posture (ADR-0023).** No game is trusted. The Espresso runtime cannot enforce that:
-the limits and controls below give **robustness against a *buggy* game plus defense in
-depth**, not a boundary against hostile code. It therefore runs **official games only**, and
-uploads stay closed while it is the default. The boundary is the gVisor sandbox.
+**Trust posture (ADR-0023).** No game is trusted, official ones included. The boundary is the gVisor sandbox; the Game Host
+treats everything that comes out of one as written by an attacker.
 
 ---
 
 ## 2. Architecture at a glance
 
 ```
-                Platform Monolith
-        ┌─────────────────────────────────┐         Game Host pod (GraalVM CE 21 host JVM)
-        │  Orchestration Service (domain) │         ┌──────────────────────────────────────────┐
-Player  │  ┌───────────────────────────┐  │  gRPC   │  GameHostService (server)                 │
-  WS ◄──┼──┤ effect fan-out / delivery │  │ dispatch│   host shim ──► Espresso Context: chess@1.4│
-Gateway │  │ (FR-DELIVER)              │◄─┼─────────┼── (Value handle) │  guest bridge jar        │
-        │  └───────────────────────────┘  │  (mTLS) │                  │  + game JAR              │
-        │  ┌───────────────────────────┐  │         │                  │  ├─ session A instance   │
-        │  │ per-session lanes +       │──┼─────────┼──►               │  └─ session B instance   │
-        │  │ sequence + routing (Redis)│  │         │   host shim ──► Espresso Context: catan@2.0 │
-        │  └───────────────────────────┘  │         │                                             │
-        │  ┌───────────────────────────┐  │  gRPC   │  GameHostRegistryService (client)          │
-        │  │ GameHostRegistryService   │◄─┼─────────┼── Register / Heartbeat / ReportContexts     │
-        │  │ (server)                  │  │ registry│                                             │
-        │  └───────────────────────────┘  │         └──────────────────────────────────────────┘
-        └───────────────┬─────────────────┘                 │ artifact fetch        │ state persist
-                        │                                    ▼                       ▼
-                        └──────────────── Redis ◄──── Artifact Store           Redis (session record)
-                     (routing, sequence,            (local FS / MinIO / S3)
-                      watermark, session record,
-                      liveness lease)
+          Platform Monolith                                Game Host pod
+ ┌─────────────────────────────────┐          ┌───────────────────────────────────────────────┐
+ │  Orchestration Service (domain) │   gRPC   │ Game Host container (Java 21)                 │
+ │  ┌───────────────────────────┐  │ dispatch │  GameHostService (server)                     │
+ │  │ per-session lanes,        │──┼──────────┼─► SessionDispatcher ─► GameSandbox per room ┐ │
+ │  │ sequence, routing (Redis) │  │  (mTLS)  │  GameHostRegistryService (client)           │ │
+ │  └───────────────────────────┘  │          └─────────────────────────────────────────────┼─┘
+ │  ┌───────────────────────────┐  │ registry │ Launcher container       Unix socket        │
+ │  │ GameHostRegistryService   │◄─┼──────────┤  ┌─ gVisor: chess@1.4, room A ─┐ ◄──────────┤
+ │  │ (server)                  │  │          │  ├─ gVisor: chess@1.4, room B ─┤ ◄──────────┤
+ │  └───────────────────────────┘  │          │  └─ gVisor: catan@2.0, room C ─┘ ◄──────────┘
+ │  effect fan-out (FR-DELIVER) ───┼─► WS     └───────────────────────────────────────────────┘
+ └───────────────┬─────────────────┘                 │ artifact fetch        │ state persist
+                 │                                   ▼                       ▼
+                 └──────────── Redis ◄──────  Artifact Store           Redis (session record)
+            (routing, sequence, watermark,    (local FS / MinIO / S3)
+             session record, liveness lease)
 ```
 
-- **Host process** — Java 21 on **GraalVM CE for JDK 21**. Serves `GameHostService`
+- **Host process** — stock Java 21. Serves `GameHostService`
   (dispatch), is a *client* of `GameHostRegistryService` (control), and talks to
-  Redis + Artifact Store. One host process per pod; the MVP runs a single instance
-  (FR-SCALE-001; scale-out deferred, ADR-0001).
-- **Guest** — one Espresso polyglot `Context` per `ContextKey` = `(game_id,
-  game_version)` (FR-CTX-001). Sessions of the same version multiplex within it.
+  Redis + Artifact Store. One host process per pod.
+- **Guest** — one gVisor sandbox per session, started by the launcher beside the host (`game-sandbox.md`). A
+  `ContextKey` = `(game_id, game_version)` names what a session plays; rooms of the same version share nothing.
 - **Channel of record is Redis, not the gRPC connection** (per the protocol doc).
 
 ---
 
-## 3. The GDK Host — guest bridge + host shim
+## 3. The GDK Host — guest bridge + host side
 
 The GDK Host is the platform-internal layer that translates between the gRPC
 messages and the developer's `TurnBaseGame`. It straddles the host/guest boundary
 in two halves.
 
-### 3.1 Host shim (host JVM)
+### 3.1 Host side
 
-Per context, the host shim owns the polyglot `Context`, obtains a single guest
-`Value` handle to the guest bridge entrypoint, and drives invocations. It never
-touches game classes; it exchanges only **JSON strings, primitives, and byte
-arrays** with the guest. The host builder uses the spike-validated configuration
-(§4.2).
+`GameSandbox` holds one session's connection to its sandbox, sends the calls of §3.3 as frames (`game-sandbox.md` §5) and
+enforces their deadlines. `EnvelopeCodec` turns the replies into platform types. Neither touches a game class; only **JSON
+strings, primitives, and byte arrays** cross.
 
-### 3.2 Guest bridge (inside the Espresso context)
+### 3.2 Guest bridge (inside the sandbox)
 
-A **platform-authored** jar placed on the guest classpath. It carries:
+A **platform-authored** jar on the class path of the process in the sandbox. It carries:
 
 - the compiled **GDK API classes** (`io.turnbase.gdk.*`) — so the game's
   `implements TurnBaseGame` resolves at load time. *The developer's JAR must not
@@ -136,7 +120,7 @@ to see them.
 
 ### 3.3 The guest-boundary call interface
 
-The host shim invokes these guest-bridge methods (all arguments and returns are
+The host invokes these guest-bridge methods (all arguments and returns are
 `String`/primitive, never rich objects):
 
 | Method | Inputs (JSON/primitive) | Returns |
@@ -146,11 +130,10 @@ The host shim invokes these guest-bridge methods (all arguments and returns are
 | `processPlayerJoined(sessionId, stateJson, playerJson)` | current state + joiner | `InvocationEnvelope` |
 | `processPlayerLeft(sessionId, stateJson, playerJson, reason)` | current state + leaver | `InvocationEnvelope` |
 | `resync(sessionId, stateJson, viewerJson, role)` | current state + viewer | `ViewEnvelope` |
-| `disposeSession(sessionId)` | — | `void` |
 | `restoreSession(sessionId, entryPointFqcn)` | entry-class FQCN only, from the Redis record's `entryPointFqcn` (§8.1) | `void` |
 
 **`restoreSession` exists for crash recovery only** (§9.3) — a Game Host that has no live guest-side
-instance for a `sessionId` (a fresh process, or a fresh `ContextKey` context) but finds a session
+instance for a `sessionId` (a fresh process, or a new sandbox after the old one was lost) but finds a session
 record in Redis calls it once before the first `processAction`/`processPlayerJoined`/
 `processPlayerLeft`/`resync` for that session. It instantiates the entry class and populates the
 guest bridge's session map exactly as `createSession` does, but **does not call `onInit`** — the
@@ -165,11 +148,9 @@ platform-fixed schema the host also understands. Everything game-defined —
 `stateJson`, action `payloadJson`, effect payloads, `resultsPayload` — is an
 **opaque JSON string** the host copies verbatim into proto `bytes` (UTF-8).
 
-`entryPointFqcn` is a plain string, not JSON — the host shim passes
-`CreateSessionRequest.entry_point_fqcn` straight through unparsed (IMP-GATE-79). It is resolved
-once per `ContextKey` (§6.1) but sent on every `CreateSession` because the bridge, not the host,
-owns the guest classloader that resolves it; a repeated classload of an already-loaded FQCN is a
-cache hit, not re-work.
+`entryPointFqcn` is a plain string, not JSON — the host passes
+`CreateSessionRequest.entry_point_fqcn` straight through unparsed (IMP-GATE-79). It is
+resolved inside the sandbox, because only the bridge has the game's class loader.
 
 **`InvocationEnvelope`** (a platform schema, JSON):
 
@@ -200,7 +181,7 @@ cache hit, not re-work.
 }
 ```
 
-The host shim parses this platform envelope and maps `effects[]` to the proto
+The host parses this platform envelope and maps `effects[]` to the proto
 `Effect` oneof by an **exhaustive switch** (guaranteed exhaustive because `Effect`
 is sealed in the GDK — FR-EFF), `stateJson` to the retained/persisted state bytes,
 and `outcome` structurally to proto `GameOutcome`. **State never crosses the gRPC
@@ -243,7 +224,7 @@ share code with the third. Resolved (`IMP-GATE-69`):
 | Artifact | Built by | Coordinates | Contents |
 |----------|----------|-------------|----------|
 | **Serialization component** | `turnbase-sdk` | `io.github.turnbase-platform:turnbase-serialization` | The platform `ObjectMapper` configuration, the serialize → deserialize → re-serialize round-trip routine, the §5 size-limit checks, and a Jackson-free **capability descriptor** (which types the configured mapper can and cannot bind — the table `bundle-format.md` §4.4 reads). Package `io.turnbase.serialization`. |
-| **Guest bridge JAR** | `turnbase-game-host` | none — an image file at `turnbase.gamehost.sdk-jar-path` (`local-environment.md` §7.8), not published | `io.turnbase.gdk.*` (from `turnbase-sdk`), the serialization component, Jackson, and the §3.2 implementations and §3.3 entrypoint. Sources live in package `io.turnbase.gamehost.bridge`, which the host shim must never import. |
+| **Guest bridge JAR** | `turnbase-game-host` | none — a file inside the sandbox image, not published | `io.turnbase.gdk.*` (from `turnbase-sdk`), the serialization component, Jackson, and the §3.2 implementations and §3.3 entrypoint. Sources live in package `io.turnbase.gamehost.bridge`, of which the host uses nothing that runs a game. |
 
 **Why the SDK repository.** It is the only repository all three consumers can already depend on:
 `turnbase-game-host` depends on it today, the harness (`io.github.turnbase-platform:turnbase-harness`) is published
@@ -253,13 +234,13 @@ from it, and `turnbase-sdk` may depend on neither `turnbase-common` nor `turnbas
 scope; Jackson and the engine are not part of the API they are promised (NFR-COMPAT-001) and must not
 arrive on their compile classpath through it.
 
-**The guest bridge is built by the Game Host** because it ships in the Game Host image and versions
-with it (`bundle-format.md` §6.1: the range is a property of the deployed bridge). It is a second
+**The guest bridge is built by the Game Host** because it ships in the sandbox image, which is built from the
+same commit (`bundle-format.md` §6.1: the range is a property of the deployed bridge). It is a second
 artifact of the same Maven module — a shaded jar of `io.turnbase.gamehost.bridge`,
 `turnbase-sdk`, `turnbase-serialization` and Jackson — **without relocation**: the game's own classes
 resolve `io.turnbase.gdk.*` and `com.fasterxml.jackson.annotation.*` by their real names, and
 relocating either breaks `implements TurnBaseGame` and `@JsonProperty` (`bundle-format.md` F4 exists
-because that overlap is real). The Spring Boot fat jar must not be what `sdk-jar-path` points at.
+because that overlap is real).
 
 **Consequence for the platform.** `StateSerializabilityAnalyzer` (`IMP-M4-03`) currently hardcodes the
 capability knowledge because this artifact did not exist. It should read the capability descriptor
@@ -268,107 +249,17 @@ anything.
 
 ---
 
-## 4. Isolation: FR-CTX requirement → concrete mechanism
+## 4. Isolation
 
-> **Espresso only.** How the sandbox meets the same requirements: [`game-sandbox.md`](game-sandbox.md) §3 and §5.
-> The requirement names below are the ones this runtime was designed against; `platform-architecture.md` now words
-> them for a sandbox.
+How every FR-CTX and FR-SEC requirement about a game is met: [`game-sandbox.md`](game-sandbox.md) §3 to §5. Nothing in this
+process isolates a game, because no game runs in it.
 
-Per the spike, in-JVM Espresso on CE enforces **some** controls and leaks others.
-This is the authoritative mapping the spec commits to. "Container" = the required
-pod properties (§4.1); "Espresso" = a context-builder option (§4.2).
+### 4.1 Properties of the Game Host's own container
 
-| Requirement | Enforced by | Mechanism | Spike status |
-|-------------|-------------|-----------|--------------|
-| FR-CTX-001 context-per-version | Espresso | one `Context` per `ContextKey` | ✅ isolated heaps/statics |
-| FR-CTX-003 memory isolation across contexts | Espresso | separate context heaps | ✅ verified |
-| FR-CTX-006 no `System.exit` escape | Espresso | `java.ExitHost=false` (default) — guest `System.exit` disposes only the guest context | ✅ verified |
-| FR-CTX-008 handler CPU/wall-clock limit | Espresso | `Context.interrupt(deadline)`, escalate to `close(true)` | ✅ verified in the spike (~5 ms); never built (§12) |
-| **FR-CTX-004 no filesystem** | **Container** | read-only root filesystem; only a `tmpfs` artifact-cache mount is writable (FR-SEC-003) | ❌ Espresso leaks — container required |
-| **FR-CTX-005 no network** | **Container** | egress `NetworkPolicy` allowing only Orchestration (gRPC), Artifact Store, Redis, health (FR-SEC-002) | ❌ Espresso leaks — container required |
-| **FR-CTX-007 per-context memory cap** | **Container** | pod cgroup memory limit (a *pod-wide* cap, not per-context; Oracle-only `sandbox.MaxHeapMemory` is not used — CON-001) | ❌ Espresso/CE lacks it |
-| FR-CTX-009/010 idle & pressure eviction | Host | idle timer + LRU (§6.3) | n/a |
-| FR-CTX-011 Espresso runtime | Espresso | `java` language context, JDK-21 guest (§4.2) | ✅ |
-| FR-CTX-012 polyglot extensibility | Host | runtime abstraction keyed by `manifest.runtime` (§10) | design |
-
-> **MVP consequence.** The pod-wide cgroup limit means the practical granularity of
-> FR-CTX-007 is *per pod*, not per game-version. For the single-instance official-only
-> MVP this is sufficient (a runaway game trips the pod limit → the pod restarts →
-> sessions recover from Redis, §9). A true per-context heap cap is an Oracle-GraalVM
-> feature and a post-MVP high-density concern (OQ-1).
-
-### 4.1 Required container properties (stated here, provisioned by the deployment spec)
-
-- Read-only root filesystem + a single writable `tmpfs` mount for the artifact
-  cache (FR-SEC-003).
-- Egress restricted to Orchestration / Artifact Store / Redis / health (FR-SEC-002).
-- Non-root user (FR-SEC-004).
-- cgroup memory limit (backs FR-CTX-007 at pod granularity).
-- gVisor (FR-SEC-001) is **not** put around this container: ADR-0023 puts it around each game
-  instead. The Espresso runtime does not meet FR-SEC-001.
-
-### 4.2 Context-builder configuration (spike-locked)
-
-```
-Context.newBuilder("java")
-   .allowNativeAccess(true)          // MANDATORY — Espresso cannot boot without it (spike)
-   .option("java.JavaHome", "/opt/graalvm-guest-jdk21")   // ship a real JDK 21 guest (§7.3)
-   .option("java.ExitHost", "false") // FR-CTX-006 (default; set explicitly for clarity)
-   .option("java.Classpath", guestBridgeJar + ":" + gameJar)   // §7
-   .allowHostAccess(HostAccess.NONE) // host objects never reachable from guest
-   .allowHostClassLoading(false)
-   .allowCreateProcess(false)
-   .allowEnvironmentAccess(EnvironmentAccess.NONE)
-   .build();
-```
-
-**One engine for all contexts (IMP-M16-05, [ADR-0019](../../decisions/0019-shared-espresso-engine.md)).**
-Every context is built with `.engine(sharedEngine)` — one `Engine` per Game Host, created at startup — and
-otherwise exactly as above. The engine shares compiled code and caches, not the guest heap, so the
-Espresso rows of §4 hold per context. An engine requires one host-access configuration for all its contexts,
-which `HostAccess.NONE` on every context already is.
-
-`IOAccess.NONE` / `sandbox.MaxHeapMemory` are **not** relied upon as enforcement —
-the spike proved they do not interpose Espresso's native `java.io`/`java.net`; the
-container provides FS/network/memory (CON-001 correction). Native access is on, so
-the guest JDK's native methods run against the (container-restricted) host OS.
-
-### 4.3 The container dependency (defense in depth, stated so it is not silent)
-
-FR-SEC-005 asks for more than one layer (`platform-architecture.md` FR-SEC-005,
-NFR-SEC-003). On GraalVM CE the Espresso layer is the *weaker* one, and several guarantees
-the guest context appears to give are actually the container's. Nothing in the JVM
-changes for this note; it records what the design leans on.
-
-| Guarantee | Held in-JVM by Espresso? | Actually held by |
-|-----------|--------------------------|------------------|
-| Heap/static isolation between game-version contexts (FR-CTX-001/003) | ✅ yes | Espresso |
-| `System.exit` containment (FR-CTX-006) | ✅ yes | Espresso (`java.ExitHost=false`) |
-| Handler wall-clock stop (FR-CTX-008) | ✅ yes, but never built (§12) | Espresso (`Context.interrupt`) |
-| No filesystem access (FR-CTX-004) | ❌ **no** — guest read `/etc/passwd` with `IOAccess.NONE` | **Container**: read-only rootfs, non-root user |
-| No network access (FR-CTX-005) | ❌ **no** — guest opened a TCP connection | **Container**: egress `NetworkPolicy` |
-| Memory cap (FR-CTX-007) | ❌ **no** — `sandbox.MaxHeapMemory` is Oracle-GraalVM-only | **Container**: pod cgroup limit (pod-wide, not per context) |
-| Host environment variables hidden from the guest (`allowEnvironmentAccess(NONE)`) | ❌ **no** — a guest `System.getenv("PATH")` returns the host's value (ADR-0019) | **Container**: nothing secret in the Game Host pod's environment |
-| Syscall-level containment of the native `java.io`/`java.net` surface Espresso forces open (`allowNativeAccess(true)`) | ❌ no | **Nothing**, in this runtime. The reason for ADR-0023 |
-
-Evidence and the tests behind each row:
-[`espresso-spike-results.md`](../../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md).
-
-**What follows from this.**
-
-- A breach of the container layer removes the only enforcement of FR-CTX-004/005/007; the
-  Espresso layer does not back it up. The "two layers contain each other" reading of FR-SEC-005
-  therefore holds for cross-context isolation, exit and timeouts, **not** for filesystem,
-  network or memory.
-- This runtime is acceptable only while the Game Host runs **official games** (`bundle-format.md`
-  §1.1). The row labelled "container" is robustness plus defense in depth, not an adversarial
-  boundary. The boundary is the gVisor sandbox (`game-sandbox.md`), and no public upload opens
-  before it has replaced this runtime.
-- **The container properties of §4.1 are not provisioned today.** Neither the Compose stack
-  (`deploy/compose/docker-compose.yml`) nor the Helm chart (`gamehost-deployment.yaml`) sets a
-  read-only root filesystem, a `securityContext`, a memory limit (the chart's
-  `gamehost.resources` defaults to `{}`), an egress `NetworkPolicy` or a gVisor
-  `runtimeClassName`; only the image's non-root `USER` is in force. "It ran locally" says nothing about the container layer.
+It holds what a game must never reach: Redis and artifact store credentials and the network. It runs as a non-root user
+(FR-SEC-004) and needs no extra privilege. A read-only root file system with one `tmpfs` for the artifact cache (FR-SEC-003)
+and an egress policy that allows only Orchestration, Artifact Store and Redis (FR-SEC-002) are **required and not provisioned
+yet**: neither the Compose stack nor the Helm chart sets them.
 
 ---
 
@@ -394,60 +285,28 @@ Evidence and the tests behind each row:
 
 ---
 
-## 6. Context, session & instance model
+## 6. Session & instance model
 
-> §6.1 and §6.3 are Espresso only; in a sandbox there is one instance, one session and one process.
+### 6.1 One sandbox per session
 
-### 6.1 Context (per game-version)
-
-- **Creation on demand (FR-CTX-002).** On the first input for a `ContextKey` with no
-  live context, the host fetches the backend JAR (§7), builds the context (§4.2), then
-  calls `bridge.createSession` (§3.3), which loads and verifies the entry class (§7.2)
-  guest-side, keyed by the `entryPointFqcn` the host passes through from
-  `CreateSessionRequest` (IMP-GATE-79). Concurrent requests for the same cold
-  `ContextKey` are coalesced behind a single creation (one context, not a race of
-  many).
-- **Bounded concurrent boots (IMP-M16-04).** Booting Espresso is CPU-bound and
-  concurrent boots slow each other (four at once take twice as long as one:
-  `load-testing.md` §13, finding 8). A fair `Semaphore` in `BootWatchdog` lets at most
-  `turnbase.gamehost.max-concurrent-boots` (default `2`) guest boots run at once; the
-  others queue in arrival order. The boot-timeout timer (§11) starts when a boot
-  **acquires its permit**, not when it is queued, so a queued boot cannot trip it. The
-  wait has no timeout of its own: it ends with the caller's gRPC deadline on
-  `CreateSession`. Creation of one key never blocks another: `GameContextManager` keeps
-  an in-flight `CompletableFuture` per cold key (waiters of the same key join it; a
-  failure is rethrown to them and not cached) and builds the context outside any map
-  lock.
-- **Engine and context budget (IMP-M16-05).** All contexts run on one shared `Engine`
-  ([ADR-0019](../../decisions/0019-shared-espresso-engine.md), §4.2). A JVM can create only twelve
-  Espresso contexts in its lifetime, closed or not (`OQ-6`); `ContextBudget` counts them and retires the host at the limit.
-- **Reporting (FR-REG-002).** The set of live `ContextKey`s is reported to
-  Orchestration for warm-host selection (§11).
+The first input for a session with no live sandbox fetches the backend JAR (§7), takes a blank sandbox and sends it the JAR,
+then calls `createSession` or `restoreSession` (§3.3). Cold starts of different rooms do not wait for each other. The set of
+live `ContextKey`s is reported to Orchestration (FR-REG-002, §11).
 
 ### 6.2 Session & the `TurnBaseGame` instance (per session)
 
-- **One instance per session** (owner decision). At `CreateSession` the bridge
-  instantiates the entry class (no-arg constructor) and stores it in a guest-side
-  `Map<sessionId, TurnBaseGame>` within its context; it is discarded at
-  `disposeSession`. This is defensive against a buggy official game holding instance
-  fields, at negligible cost for MVP session counts. *(The determinism contract
-  would permit a single shared stateless instance per context; revisit as a density
-  optimization — OQ-3.)*
-- **Session→context binding (FR-SESS-002).** The host keeps `sessionId → ContextKey`.
+- **One instance per session** (owner decision). The bridge instantiates the entry class (no-arg constructor) when the session is
+  created or restored; it goes away with the sandbox.
 - **Per-session single-flight (FR-SESS-006).** The host serializes inputs for one
   session (never two concurrent invocations for the same session). **Different
-  sessions run concurrently**, including within the same context (owner decision) —
-  see the interrupt caveat in §12. In sandbox mode a caller may wait for a busy session only for a limited time
-  ([`game-sandbox.md`](game-sandbox.md) §6); in Espresso mode it waits until the session is free.
+  sessions run concurrently**. A caller waits for a busy session only for a limited time
+  ([`game-sandbox.md`](game-sandbox.md) §6).
 
-### 6.3 Context eviction
+### 6.3 Eviction
 
-- **Idle (FR-CTX-009, Should).** When a context's last session ends, an idle timer
-  (default 5 min, configurable) starts; on expiry with no new session the context is
-  closed and resources freed.
-- **Memory pressure (FR-CTX-010, Must).** When host memory exceeds a configurable
-  threshold, evict idle contexts **LRU**, regardless of the idle timer. **A context
-  with any active session is never evicted.**
+A sandbox without a call for `turnbase.gamehost.context-idle-eviction` (5 minutes) is destroyed, and the room continues in a
+new one from its record (FR-CTX-009, `game-sandbox.md` §6). Memory needs no eviction: every sandbox has a fixed
+limit and the number of sandboxes is capped (FR-CTX-010).
 
 ---
 
@@ -459,7 +318,7 @@ Evidence and the tests behind each row:
   (dev), MinIO (local K8s), and S3 (prod) implementations (FR-LOAD-002, CON-007).
 - Cache fetched JARs on the writable `tmpfs` mount (FR-LOAD-003); a cache hit skips
   the fetch. **LRU eviction by size limit** (FR-LOAD-004), but **never evict a JAR
-  backing a live context**.
+  backing a live session**.
 
 ### 7.2 Entry class discovery (FR-LOAD-005)
 
@@ -470,13 +329,6 @@ in `CreateSessionRequest.entry_point_fqcn`, the same read that materializes `par
 verifies it implements `TurnBaseGame`, and instantiates it. Missing class or wrong
 type → the session fails with `GAME_FAILURE_KIND_CODE_LOAD_ERROR` (surfaced at
 `CreateSession` as transport `FAILED_PRECONDITION`, per the protocol error model).
-
-### 7.3 Guest JDK-21 packaging (spike follow-up)
-
-The Maven `espresso-runtime-resources` guest is **JDK 17**, which rejects the
-project's Java-21 (class major 65) game bytecode. The Game Host image therefore
-**ships a real JDK 21** and points `java.JavaHome` at it (§4.2). This is a build
-requirement on the Game Host container image, recorded here so it is not lost.
 
 ---
 
@@ -554,7 +406,7 @@ requirement above is what makes recovery correct *given* a surviving Redis.
 ```
 1. If session:{id} already exists in Redis → return its lastEffects with OK
    (do NOT re-run onInit).                                   ← idempotent create
-2. Else: select/create the context (§6.1, §7); bridge.createSession(...).
+2. Else: start a sandbox (§6.1, §7);        bridge.createSession(...).
 3. On OK: atomically write session record { contextKey, stateJson,
    lastAppliedSequence = 0, lastEffects = <onInit effects> }.
 4. Return ProcessResult(sequence = 0, OK, effects).
@@ -611,7 +463,7 @@ failure fails only the attaching client (`RESYNC_FAILED` to that client) and doe
 corrupt a game. `as_of_sequence` is what makes client catch-up race-free — see the
 [game-session WebSocket spec](../api-design/websocket.md#game-session-protocol).
 
-**`TerminateSession`:** dispose the guest instance (`disposeSession`), drop
+**`TerminateSession`:** close the session's sandbox, drop
 local-memory state, delete `session:{id}` from Redis (FR-SESS-005). Idempotent
 (terminating an already-gone session is a no-op success) — this guarantee is
 normative in the protocol contract, not merely an implementation property, because
@@ -621,10 +473,9 @@ retries terminations whose response was lost.
 **Terminate does not acquire the single-flight lock.** It marks the session
 terminated, deletes the Redis record and returns immediately (2s deadline); the guest
 instance is disposed once any in-flight handler releases the lock, and that handler's
-result is discarded. Terminate must **not** use `Context.interrupt` — that is
-context-scoped and would reach sibling sessions sharing the context (§12).
+result is discarded.
 
-**What the host remembers afterwards.** The host's per-session structures (the session→context binding, the lock, the guest instance) are released at terminate, or when the in-flight handler releases the lock. The one thing kept is the set of terminated session ids, which rejects a late input and discards an in-flight result. It expires after **5 minutes** and holds at most **10,000** ids, oldest first (3 retries × 35 s dispatch deadline = 105 s is the longest a late input can arrive). Without that bound the set, and the guest instances nobody disposed, grew for the life of the process (load-test finding 16).
+**What the host remembers afterwards.** The host's per-session structures (the sandbox, the lock) are released at terminate, or when the in-flight handler releases the lock. The one thing kept is the set of terminated session ids, which rejects a late input and discards an in-flight result. It expires after **5 minutes** and holds at most **10,000** ids, oldest first (3 retries × 35 s dispatch deadline = 105 s is the longest a late input can arrive). Without that bound the set, and the instances nobody disposed, grew for the life of the process (load-test finding 16).
 
 **Key cleanup.** `TerminateSession` deletes `session:{id}`. The Orchestration-owned
 keys for that session — `routing:`, `seq:`, `delivered:`, `failcount:` — are
@@ -682,9 +533,8 @@ state. Actions that waited on the dead pod or were in flight are lost, by decisi
 clients reconnect, resync, and the player repeats the action if the state does not show it. A pending
 `player_left` is in the database, and the adopting pod's sweep delivers it.
 
-**Context crash / OOM (FR-FAIL-007, NFR-REL-001):** a context crash affects only its
-own sessions; other contexts continue. Affected sessions' records remain in Redis and
-are reassigned to a fresh context (same or new host). Surfaced as
+**Sandbox crash / out of memory (FR-FAIL-007, NFR-REL-001):** it affects only its own session. The
+session's record remains in Redis and the next input continues it in a new sandbox. Surfaced as
 `GAME_FAILURE_KIND_CONTEXT_CRASH`.
 
 **Redis unavailable (FR-FAIL-006):** the host keeps serving from local memory but
@@ -751,8 +601,8 @@ FR-RESP-004):
   durable to-do as room closure ([ADR-0010](../../decisions/0010-session-teardown-ordering.md)):
   the room-state change and a teardown row are written in one transaction, and the
   `TerminateSession` call follows outside it. Without this, a crash between the
-  notification and the terminate leaks the session — and the leak pins an Espresso
-  context (§6.3) and its JAR (§7.1) for the life of the process.
+  notification and the terminate leaks the session — and its record stays in Redis
+  until the TTL.
 
 **Seam.** This spec addresses effects *to* the Gateway with a recipient set and a
 `sequence`; the mapping onto STOMP topics/queues and the client envelope is the
@@ -789,10 +639,10 @@ replica takes the members of `hosts` and keeps those that (1) have a live `hostl
 cap (FR-SCALE-005, `load-testing-phase-b.md` §5.1). Among them it prefers instances whose
 `contexts:{instanceId}` contains `{gameId}:{gameVersion}` (warm); **if every warm candidate is at its cap, a
 cold one is chosen**, so a new replica takes load while the warm one still has no room. **While fewer than `warm-hosts`
-(default 2) hosts are warm for the game and a cold candidate is below its cap, the cold one is chosen** (`session 251`): the
-standby is warmed by one real start, so a drain or a failover lands on a host that already has the context instead of paying
-a 21 to 28 s cold boot at 1 CPU. Ties — and the
-no-warm-host case, where any candidate will create the context on demand — break on lowest `activeSessions`, then on
+(default 2) hosts are warm for the game and a cold candidate is below its cap, the cold one is chosen** (`session 251`), which
+spreads a game's first rooms over two hosts. Since rooms share nothing, a warm host saves only the download of the JAR; both
+rules date from Espresso, where a cold start took 21 to 28 s, and are kept because they do no harm. Ties — and the
+no-warm-host case — break on lowest `activeSessions`, then on
 `instanceId` in lexical order, so the choice is deterministic for a given Redis state. No candidate
 (every host at its cap included) is a transport-level `UNAVAILABLE` for the caller (session creation fails; nothing is written to
 the room). The chosen `instanceId` is written to `routing:{sessionId}`; the dial address is always
@@ -807,44 +657,8 @@ and `turnbase.orchestration.lease-ttl` (`../deployment/local-environment.md` §7
 exceed the interval by at least a factor of two so a single delayed heartbeat does not fail a healthy
 host, and stay under NFR-REL-002's 30 s detection bound.
 
-**Warm-up before readiness (IMP-M7-09).** Before `Register`, and so before Spring publishes readiness,
-the Game Host runs one synthetic session of an embedded trivial game (`io.turnbase.gamehost.bridge.WarmupGame`,
-shipped in the guest bridge jar) through a **throwaway** guest context: `createSession`, one action, `resync`,
-`disposeSession`, then the context is closed. It never touches `GameContextManager`, the Redis session record or
-`ReportContexts`, so it cannot appear in history, statistics, `contexts:{instanceId}` or the active-session load
-signal. A failure is logged at WARN and startup continues cold. What it removes is the one-time process-level
-cost (native library load, Truffle/Espresso first-use); the per-context Espresso boot remains, because contexts
-share no code (a shared `Engine` was measured and did not help). **It is off by default**
-(`turnbase.gamehost.warmup-enabled`, `local-environment.md` §7.8): it is an extra Espresso boot in the JVM, and the
-boot-wedge measurement below found that this extra boot makes the next, real boot wedge about ten times as often (21 of 80 cold starts against 2 of 80).
-With it off the first game start boots cold: a median of 6.5 s (3.6 to 7.7) in the measurement runs, against 3.4 to 3.9 s after a warm-up.
-
 **Healthy only once registered (IMP-M10-08).** Registration runs on a background thread so a monolith that is not up never blocks process start, which left a window where the host was ready but unknown to the registry and a first `START_GAME` found `NO_HOST_AVAILABLE`. A `registration` health contributor is `DOWN` until the first `Register` is acknowledged, then `UP` for good (a later re-register is not an outage), so `/actuator/health` — the Compose healthcheck — stays unhealthy until the orchestrator can route here.
 
-**A wedged guest boot takes the host out of service ([ADR-0018](../../decisions/0018-game-start-resilience.md)).** Between one cold boot in ten and one in five deadlocks in Truffle's native interface (glibc 2.34: the `nfi-gc` thread against the boot thread's `dlsym`) and stalls the *whole* JVM at a safepoint: no Java thread runs, `jcmd` cannot attach, SIGTERM is ignored, `/actuator/health` does not answer, and until its lease lapses the host stays registered while every `CreateSession` times out. Nothing inside the JVM can act on that, so the image's entrypoint is `docker/supervise.sh`: it runs the JVM as a child in a loop, and after a 45 s grace per JVM SIGKILLs it and starts the next one at once when four consecutive probes of `/actuator/health/liveness` (`curl -sf`: only a 2xx is an answer; the liveness group excludes Redis and Postgres) get none, so a wedge never meets the kubelet's restart back-off. The script exits non-zero, and the restart policy (`restart: unless-stopped` under Compose, the pod's under Kubernetes) takes over, only after 5 JVM deaths within 10 minutes. It writes the JVM's pid to `/tmp/jvm.pid` and timestamps every line. As a second layer for a stuck guest thread in an otherwise live JVM, every guest boot — warm-up and each new context — runs under a `BootWatchdog` (`turnbase.gamehost.boot-timeout`, default 20 s): on expiry `HostWedge` publishes `LivenessState.BROKEN`, writes the marker file `turnbase.gamehost.wedge-marker` (default `/tmp/turnbase-wedged`), deregisters (4 s grace) and tries to halt the JVM with **exit code 70**; the supervisor checks the marker every second, grace or not, SIGKILLs the JVM at once and removes the file. The host starts no external process (the image has no `kill` binary). Both are mitigations for a runtime defect: revisit them on every GraalVM bump.
-
-**Boot-wedge measurement (IMP-M16-03).** `loadtest/boot-wedge-repro.sh <cycles> <pairs>` deletes the Game Host pod, waits for the new
-one to be Ready, runs the smoke scenario so that the first real guest boot happens through the platform with the Tic-Tac-Toe bundle,
-and counts both wedge modes in the pod's logs: mode A (the supervisor's `killing it`: the whole-JVM stall) and mode B (the
-`BootWatchdog` line `Guest boot wedged`). One cycle is one container cold start; the table is a rate of cold starts that wedged.
-
-| Run (`loadtest/results/<dir>`) | Cycles, pairs | Wedged cycles (A / B) | Rate |
-|---|---|---|---|
-| Baseline, warm-up on (`20261019-192247-boot-wedge`) | 40, 1 | 11 (11 / 1) | 27.5 % |
-| Experiment 1: warm-up context kept open until the first real boot has finished (`20261019-201630-boot-wedge`) | 40, 1 | 10 (10 / 0) | 25 % |
-| Experiment 2: warm-up skipped (`20261019-210357-boot-wedge`) | 40, 1 | 0 (0 / 0) | 0 % |
-| Rerun of the landed fix, warm-up off by default (`20261019-213729-boot-wedge`) | 40, 1 | 2 (2 / 0) | 5 % |
-
-What the logs show. Every wedge, in every run, happens in the first real game boot, after `Game context created`; the warm-up's own boot never
-wedged in the 80 cold starts that ran one. Hypothesis tested first: the throwaway warm-up context,
-closed at once, races the real boot's native-library loading. Experiment 1 kept that context open and the rate did not move (25 against
-27.5 %), so the race is not between the warm-up context's *close* and the real boot. Experiment 2, chosen from the evidence (the wedge
-needs an earlier Espresso boot in the same JVM), dropped the warm-up: 2 wedges in 80 cold starts against 21 in 80 with it. The cause
-inside Truffle's native interface is not found and not fixable here (ADR-0018 *Context*); the second boot is what raises the odds, not
-what the deadlock needs, since 2 of 80 still wedged without it. The residual rate is covered by the supervisor above (about 50 s to a
-working game in a wedged cycle, `seconds_to_first_game` 47 to 53 s in the CSVs). Not measured: contention (`<pairs>` 4), because the
-baseline reproduced; a second game on one host (its second context is the same extra boot, `IMP-M16-05` should repeat the 40 cycles
-with two games).
 For the single-instance MVP these are implemented but trivially satisfied
 (host selection always resolves to the one instance); the machinery exists so
 scale-out is a config change, not a redesign (ADR-0001).
@@ -853,38 +667,18 @@ scale-out is a config change, not a redesign (ADR-0001).
 
 ## 12. Timeouts, failures & `GameFailureKind` mapping
 
-**In a sandbox** a timeout, a crash or a broken reply ends that room's sandbox only, and the mapping is in
-[`game-sandbox.md`](game-sandbox.md) §7. The rest of this section is the Espresso mechanism and the kinds both share.
-
-> **Not built.** The Espresso watchdog described next does not exist in the code: with `runtime=espresso` nothing enforces the
-> handler timeout, and only the platform's own call deadline ends the wait. Found by `IMP-M22-04` and left so, because
-> `IMP-M22-07` removes Espresso. In sandbox mode the timeout is enforced and tested.
-
-**Handler timeout (FR-CTX-008).** Each invocation runs under a watchdog (default
-5 s, configurable, aligned with the GDK contract). On expiry the host calls
-`Context.interrupt(graceDeadline)`; the invocation ends with a `PolyglotException`
-→ `GAME_FAILURE_KIND_TIMEOUT`. If interrupt does not yield within an escalation
-grace, the host calls `Context.close(true)` → the context is destroyed →
-`GAME_FAILURE_KIND_CONTEXT_CRASH` for **all** sessions in that context (FR-FAIL-007).
-
-> **Interrupt blast-radius caveat (owner-accepted).** `Context.interrupt` is
-> **context-scoped**, not per-invocation. If two sessions in one context run
-> concurrently and one times out, the interrupt may also abort the sibling
-> invocation. The sibling surfaces as a retryable failure with its **state
-> uncommitted** (§9.1 commits only on OK), so only that one
-> action is lost and its player is told. Acceptable because timeouts are rare bugs in trusted
-> code; a per-session-isolated interrupt (e.g. context-per-session, or serialized
-> per-context invocation) is a documented alternative for higher concurrency (OQ-2).
+A timeout, a crash or a broken reply ends that room's sandbox only ([`game-sandbox.md`](game-sandbox.md) §7). **Handler timeout
+(FR-CTX-008):** `turnbase.gamehost.handler-timeout`, 5 s, aligned with the GDK contract; on expiry the sandbox is destroyed.
 
 **Full mapping** (host detects → in-band `ProcessResult` unless noted):
 
 | Condition | `GameFailureKind` / status |
 |-----------|-----------------------------|
 | Hook threw (incl. `ActionDecodeException`, `ParameterAccessException`) | `HANDLER_EXCEPTION` |
-| Watchdog fired | `TIMEOUT` |
+| No answer within the handler timeout, or too many slow rooms | `TIMEOUT` |
 | Null/invalid result, bad effects, effect payload > 10 MB | `MALFORMED_OUTPUT` |
 | Serialized state > 10 MB | `STATE_TOO_LARGE` |
-| Context OOM / `System.exit` disposal / `close(true)` escalation | `CONTEXT_CRASH` |
+| Out of memory, `System.exit`, or a forbidden system call | `CONTEXT_CRASH` |
 | Entry class missing / not a `TurnBaseGame` | `CODE_LOAD_ERROR` (→ `FAILED_PRECONDITION` at create) |
 | Host unreachable / crashed | transport `UNAVAILABLE` (reassign, §9.3) |
 | Message over the size ceiling | transport `RESOURCE_EXHAUSTED` |
@@ -930,14 +724,12 @@ cannot double-deliver.
 
 ## 14. Observability (FR-OBS-*)
 
-- **Metrics (Game Host):** active context count (FR-OBS-001); total + per-context
-  session count (FR-OBS-002); per-context memory where the Truffle API exposes it
-  (FR-OBS-003, Should); action latency histogram (FR-OBS-004).
+- **Metrics (Game Host):** live sandboxes (FR-OBS-001, FR-OBS-002); memory per sandbox
+  (FR-OBS-003, `IMP-M22-06`); action latency histogram (FR-OBS-004).
 - **Metrics (Orchestration):** active sessions, queue depth (total + per-session),
   effect-delivery latency, Game Host instance count, session-failure count, Redis op
   latency (FR-OBS-009).
-- **Events:** context create/destroy (with reason: idle | pressure | crash),
-  context crash (FR-OBS-005); session create/complete/fail with reason (FR-OBS-006);
+- **Events:** sandbox start and end with its reason (FR-OBS-005); session create/complete/fail with reason (FR-OBS-006);
   artifact cache hit/miss (with fetch latency)/eviction (FR-OBS-007, Should).
 - **Correlation (FR-OBS-008):** `sessionId` on all session-scoped logs/metrics;
   `gameId`+`gameVersion` on game-scoped events; `instanceId`+`ContextKey` on
@@ -952,20 +744,15 @@ All tunable via env/config, never hard-coded:
 
 | Setting | Default |
 |---------|---------|
-| handler timeout | 5 s (sandbox mode only, §12) |
-| interrupt→`close(true)` escalation grace | 5 s |
-| context idle-eviction timer | 5 min |
-| host memory-pressure eviction threshold | e.g. 80 % |
+| handler timeout | 5 s (§12) |
+| idle eviction of a sandbox | 5 min |
 | artifact cache size limit | configurable |
 | gRPC message-size ceiling | ~16–32 MB (protocol doc) |
 | Redis-unavailable session-fail window | 60 s |
 | heartbeat interval / lease TTL | from `RegisterResponse` |
 | retry limit | 3 (FR-FAIL-003) |
 | Artifact Store backend + endpoint | local-FS (dev) |
-| guest `java.JavaHome` | `/opt/graalvm-guest-jdk21` |
-| concurrent guest boots (`turnbase.gamehost.max-concurrent-boots`) | 2 (§6.1) |
-| Espresso contexts created per JVM (`turnbase.gamehost.max-context-creations`) | 12 (§6.1, `OQ-6`) |
-| what runs games (`turnbase.gamehost.runtime`) | `espresso`; `sandbox` and its settings in `game-sandbox.md` §9 |
+| the sandbox: socket, start timeout, slow calls | `game-sandbox.md` §9 |
 
 ---
 
@@ -976,10 +763,8 @@ All tunable via env/config, never hard-coded:
   (torn-write rejection); failure→`GameFailureKind` mapping.
 - **Unit (shared serialization):** the **round-trip smoke test** (GRMP-F4) run
   through the *same* engine used in production and in the harness.
-- **Integration (real Espresso, CE 21):** load a fixture game JAR into a live
-  context and assert the spike-verified behaviors — cross-context isolation
-  (FR-CTX-001/003), `System.exit` containment (FR-CTX-006), `Context.interrupt`
-  timeout (FR-CTX-008), and end-to-end `CreateSession`→`ProcessInput`→`game_over`.
+- **Integration (dispatch):** `SessionDispatcherIT` runs a fixture game in the test's own JVM through the same bridge:
+  end-to-end `CreateSession`→`ProcessInput`→`game_over`.
 - **Integration (real gVisor):** a hostile game against the launcher image, `game-sandbox.md` §10.
 - **Integration (recovery):** kill/drop a host mid-session and assert Redis-backed
   recovery with no double-apply (GAME-B2) and exactly-once delivery.
@@ -991,7 +776,7 @@ All tunable via env/config, never hard-coded:
 
 | Requirement(s) | Realized by |
 |----------------|-------------|
-| FR-CTX-001…012, FR-SEC-001, FR-SEC-005 | `game-sandbox.md`; the Espresso runtime meets them in part: §4, §6 |
+| FR-CTX-001…012, FR-SEC-001, FR-SEC-005 | `game-sandbox.md` |
 | FR-SESS-001…006 | §6.2, §8, §9.1 |
 | FR-LOAD-001…005 | §7 |
 | FR-REG-001…004 | §11 |
@@ -1010,17 +795,12 @@ All tunable via env/config, never hard-coded:
 
 ## 18. Open questions
 
-- **OQ-1 — per-context memory overhead & FR-CTX-007 granularity.** The MVP caps
-  memory at the pod (cgroup); a true per-context cap is Oracle-GraalVM-only. Benchmark
-  Espresso per-context overhead (spike OQ-001) before designing high-density
-  many-versions-per-pod packing and revisit whether an Oracle-edition per-context cap
-  is worth departing from CE.
-- **OQ-2 — per-session interrupt isolation.** The context-scoped `Context.interrupt`
-  caveat (§12) is accepted for the MVP. If cross-session concurrency density grows,
-  evaluate serialized-per-context invocation or context-per-session.
-- **OQ-3 — instance sharing.** One `TurnBaseGame` instance per session is the MVP
-  default; the purity contract permits a single shared instance per context as a
-  memory optimization once real games validate the no-mutable-field assumption.
+- The next four were about Espresso contexts shared by several rooms and closed with it on 2026-12-22 (`IMP-M22-07`): a room now
+  has its own process with its own memory limit, so none of them can occur. ADR-0019 keeps what was measured.
+- **OQ-1 — closed.** Memory per context.
+- **OQ-2 — closed.** An interrupt that reaches other rooms.
+- **OQ-3 — closed.** One instance for several sessions.
+- **OQ-6 — closed.** The twelve contexts a JVM can create.
 - **OQ-4 — live-object state cache.** JSON-as-canonical state deserializes per
   invocation. If a real game's state (de)serialization proves a hotspot within the
   30 s budget, add an opt-in live-guest-object cache keyed by session (still
@@ -1035,21 +815,3 @@ All tunable via env/config, never hard-coded:
   removed. Evidence: [`docs/reviews/2026-10-29-m18-reassignment`](../../reviews/2026-10-29-m18-reassignment/INDEX.md).
   The suite found one defect common to both and fixed it: two kills within one lease TTL could re-select the
   first dead host, so `reassign` now quarantines the failed host for the lease TTL.
-- **OQ-6 — a JVM can create only twelve Espresso contexts in its lifetime. Resolved 2026-11-06 (`IMP-M20-18`): the host counts creations and retires at the limit.**
-  Measured by `IMP-M16-05` and reproduced by `IMP-M20-18` (GraalVM CE 21.0.2, glibc 2.39): creating,
-  initialising and closing one context at a time succeeds twelve times and the thirteenth fails with
-  `EspressoError: Cannot load library: eden`, on one shared engine, with the `nfi-dlmopen` backend named
-  explicitly, and with closed contexts. The bound matches glibc's sixteen `dlmopen` namespaces (`DL_NNS`),
-  of which Espresso takes one per context and the closing of a context does not return it; this was not
-  proven (no loader trace), the count of twelve is. Every creation counts, also the re-creation of a
-  context that idle or memory-pressure eviction closed (§6.3) and the one a restored session needs
-  (§9.3). Before the decision the thirteenth creation surfaced as a gRPC `INTERNAL` and every later one
-  did too: the host stayed registered, healthy and unable to start any game.
-  **Decision:** `ContextBudget` counts creations against `turnbase.gamehost.max-context-creations`
-  (default `12`; the warm-up context, when enabled, takes one). The creation past the budget is refused
-  before Espresso is asked and answers `UNAVAILABLE`, so the Platform picks another host (§11). The first
-  refusal retires the host: it announces `draining`, serves its sessions for `drain-period`, deregisters,
-  then exits through the wedge path (marker file, supervisor starts a fresh JVM with a fresh budget). What
-  remains is reassigned lazily (OQ-5). Not chosen: evicting less (it only postpones the thirteenth and
-  trades memory for it) and an early restart before the limit (it kills sessions that would have fit).
-  Pinned by `ContextBudgetTest` and `HostWedgeTest`.

@@ -9,13 +9,14 @@ that the result is a single-node, laptop ceiling.
 ## Prerequisites
 
 `kubectl` (context `docker-desktop`, Kubernetes enabled, ingress-nginx on port 80), `helm`, `k6`
-(v2.2.0), `jq`, `curl`, `taskset`, `openssl`, `docker`. The three images `turnbase/{platform,game-host,
-frontend}:dev` built locally, and the Tic-Tac-Toe seed bundle in `turnbase-game-tictactoe/target/seed/`.
+(v2.2.0), `jq`, `curl`, `taskset`, `openssl`, `docker`. The four images `turnbase/{platform,game-host,
+game-sandbox,frontend}:dev` built locally, and the Tic-Tac-Toe seed bundle in `turnbase-game-tictactoe/target/seed/`.
 
 ## Run procedure
 
 1. Build the images (`docker build -t turnbase/platform:dev turnbase-platform`, likewise
-   `turnbase/game-host:dev` and `turnbase/frontend:dev`; `./mvnw clean package -DskipTests` first when
+   `turnbase/game-host:dev` and `turnbase/frontend:dev`, and `docker build -t turnbase/game-sandbox:dev
+   -f turnbase-game-host/sandbox/Dockerfile turnbase-game-host`; `./mvnw clean package -DskipTests` first when
    `target/` is stale; always `clean`: a second `package` over an already repackaged jar shades the Boot jar
    and leaves the guest-bridge jar without its classes, and every game start then fails).
 2. `bash loadtest/preflight.sh --cluster-only`, then `bash loadtest/install.sh`.
@@ -155,9 +156,8 @@ Record the file's content, or "absent (VM defaults)", in every report, together 
 | `steps-table.sh <summary.json>` | Writes `steps.csv` (`segment,metric,count,p95,p99,rate,pass`; `rate` is `tb_op_failed` only) from the step-tagged metrics of k6's `--summary-export`; `pass` is false when any threshold of that metric failed |
 | `snapshot.sh <run-dir> [segment_seconds]` | Runs the plan's PromQL list over the run into `prom/`, prints a mean / max table per segment, errors by code, and appends pod restarts, `OOMKilled`, Redis `used_memory_human` / `connected_clients` and the Postgres `pg_stat_statements` top 20 (by `calls`, by `total_exec_time`; `pg_stat_statements unavailable` when the extension is missing) to `cluster.txt`. It then runs `census.sh` with the label `snapshot`. A series with no samples prints `n/a` and is listed under `Missing metrics:` (for `http_5xx_per_s` that means no 5xx request ever happened: Micrometer creates the series on first use) |
 | `cpu-per-move.sh <run-dir>` | From `prom/platform_cpu_cores.json`, `prom/gamehost_cpu_cores.json` (`snapshot.sh`) and the `tb_move_rtt` count in `steps.csv` (`steps-table.sh`): moves, moves per second, mean platform and Game Host cores in `[scenario.epoch + SETTLE, scenario.epoch + STEP]` and `platform_cpu_ms_per_move` for a one-step `parallelism` run (`IMP-M16-13`). |
-| `census.sh <run-dir> <label>` | Writes `census-<label>.txt`: thread counts by name prefix (digits stripped, with the total) for the platform and for the Game Host JVM, from `/proc/<pid>/task/*/comm`; the Game Host's `jcmd <pid> GC.class_histogram` top 30; Redis `DBSIZE`, `INFO keyspace`, `used_memory` and the `keys` / `scan` lines of `INFO commandstats`. A section that cannot be collected prints `<section> unavailable: <reason>`. `snapshot.sh` calls it with `snapshot`; `IMP-M16-10` and `15` use `before`, `peak` and `after` |
+| `census.sh <run-dir> <label>` | Writes `census-<label>.txt`: thread counts by name prefix (digits stripped, with the total) for the platform and for the Game Host JVM, from `/proc/1/task/*/comm`; the CPU and memory of the sandbox container (`kubectl top`; its image has no shell); Redis `DBSIZE`, `INFO keyspace`, `used_memory` and the `keys` / `scan` lines of `INFO commandstats`. A section that cannot be collected prints `<section> unavailable: <reason>`. `snapshot.sh` calls it with `snapshot`; `IMP-M16-10` and `15` use `before`, `peak` and `after` |
 | `redis-sampler.sh <run-dir>` | Started by `run.sh start`. Every 30 s appends `timestamp,dbsize,used_memory` (UTC) to `redis.csv` until `exit-code` exists |
-| `boot-wedge-repro.sh <cycles> <pairs> [--dry-run]` | `IMP-M16-03`. Each cycle deletes the Game Host pod, waits for a differently named pod to be Ready (300 s; a timeout is a `ready_timeout` row and the next cycle goes on), runs `run.sh start smoke PAIRS=<pairs>` so that the first real guest boot happens through the platform, saves the new pod's logs (and `--previous` when the container restarted) and counts both wedge modes in them: mode A, the supervisor's `killing it` lines, and mode B, the `BootWatchdog` line `Guest boot wedged`. Writes `results/<stamp>-boot-wedge/boot-wedge.csv` (`cycle,pairs,pod,mode_a,mode_b,smoke_exit,seconds_to_first_game`), the logs, `smoke-dirs.txt` and `summary.txt`. `<pairs>` is 1 for the baseline and 4 for contention. `--dry-run` prints one cycle's commands. About 40 s a cycle |
 | `check-report.sh <report.md>` | Exit 1 while a `FILL` or a required heading is left; `REPORT COMPLETE` otherwise. A report whose `**Phase:** B` line says so must also have the *Scaling timeline*, *Correctness* and *NFR-ASC* sections and the `CORRECTNESS:` verdict (`IMP-M18-14`) |
 | `reports/TEMPLATE.md` | The report every run fills in (`load-testing.md` §8) |
 | `helm/values-default-limits.yaml` | `values-loadtest.yaml` without the `loadtest` profile and the remote-write receiver; `install.sh --default-limits` applies it |
@@ -169,11 +169,9 @@ step starts here), `end.epoch`, `exit-code`, `steps.csv` and `prom/`. There is n
 30-minute 1,000-pair run emits hundreds of millions of samples, so the raw output is `summary.json` plus the
 Prometheus series k6 pushes by remote write (`k6_tb_*`). The `summary.json` percentiles are authoritative.
 
-**Process ids inside the pods.** The platform JVM is PID 1 and its image has no `jcmd` (only `java`, `jfr`,
-`jrunscript`, `jwebserver`, `keytool`, `rmiregistry`), so platform threads come from `/proc` alone. In the Game
-Host image PID 1 and PID 8 are `supervise.sh` and the JVM is the process whose `/proc/<pid>/comm` is `java`
-(PID 7 observed; `/tmp/jvm.pid` once `IMP-M16-02` writes it). `jcmd` exists there at `/usr/bin/jcmd`, but `kill`
-only as a shell builtin, so `jcmd 1` fails and `jcmd <jvm pid>` works.
+**Process ids inside the pods.** Both JVMs are PID 1 and neither image has `jcmd` (they hold a JRE), so threads come
+from `/proc/1/task`. The Game Host's pod has two containers, `gamehost` and `game-sandbox`, so `kubectl exec` and `kubectl logs`
+need `-c`.
 
 ### Scenarios (minimum size: each runs for at most two minutes)
 
@@ -185,7 +183,7 @@ only as a shell builtin, so `jcmd 1` fails and `jcmd <jvm pid>` works.
 | `soak` | `ramping-vus` to `PAIRS`, hold, down in half the ramp time; `PAIRS` required | `PAIRS=2 HOLD_MINUTES=1 RAMP_SECONDS=10` |
 | `up-down` | up, hold, down (`RAMP_MINUTES`, `HOLD_MINUTES`), then `IDLE_MINUTES` of nothing (a sleeping VU; k6 drops a trailing zero-VU stage); `PAIRS` required | `PAIRS=2 RAMP_MINUTES=0.25 HOLD_MINUTES=0.25` |
 | `default-limits` | `constant-vus` with every limiter on, think time 250 ms by default; `RATE_LIMIT_EXCEEDED` is expected, anything else is not | `VUS=4 DURATION=60s` after `install.sh --default-limits` |
-| `contexts` | `constant-vus`, `PAIRS` (50) for `DURATION` (5m); pair `i` plays `CONTEXT_IDS[i % n]`, so the Game Host holds one Espresso context per id. Needs the copies below; no thresholds abort | `PAIRS=4 DURATION=60s CONTEXT_IDS=<four ids>` |
+| `contexts` | `constant-vus`, `PAIRS` (50) for `DURATION` (5m); pair `i` plays `CONTEXT_IDS[i % n]`, so the Game Host serves one game per id. Needs the copies below; no thresholds abort | `PAIRS=4 DURATION=60s CONTEXT_IDS=<four ids>` |
 
 `THRESHOLD_SCALE=0.001` makes every threshold impossible: `ramp-to-break` then aborts within about 30 s and
 exits 99. Samples carry `step:<tag>` (the first `SETTLE_SECONDS` of a step are `step:warmup`) and thresholds
@@ -210,12 +208,11 @@ catalog of every later run.
 Proof of spread, from the minimum run (`PAIRS=4 DURATION=60s`, exit 0, `tb_errors` 0, 2,105 games in 60 s):
 
 ```bash
-kubectl logs deploy/turnbase-gamehost | grep 'Game context created'
+kubectl logs deploy/turnbase-gamehost -c gamehost | grep -o 'gameId=[^ ]* gameVersion=[^" ]*' | sort | uniq -c
 ```
 
-printed four lines, one per copy, from `GameContextManager`: `gameId=4a2ba2df-… gameVersion=1.0.3`,
-`gameId=e858badf-… gameVersion=1.0.1`, `gameId=2725900a-… gameVersion=1.0.2`, `gameId=6eef12b7-… gameVersion=1.0.4`.
-(The Redis session keys are not the proof; the Game Host's own context log is.)
+must print one line per copy, from the `Session created` log lines. (In Phase A it was read from the Espresso context log, one
+line per copy.)
 
 ## Phase B (`IMP-M18-14`)
 

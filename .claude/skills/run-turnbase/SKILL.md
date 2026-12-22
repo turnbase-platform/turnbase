@@ -6,7 +6,7 @@ description: Start, run, drive, test or tear down the TurnBase local stack (dock
 # Run TurnBase locally
 
 Paths are relative to the repository root. The stack is the compose project in
-`turnbase-platform/deploy/compose/` (platform, game host, frontend, Postgres, Redis, MinIO, plus the
+`turnbase-platform/deploy/compose/` (platform, game host, sandbox launcher, frontend, Postgres, Redis, MinIO, plus the
 observability stack). Everything is reached through **http://turnbase.localhost:8080**. Management
 endpoints are on loopback only: platform `8081`, game host `8082`. The driver is
 `.claude/skills/run-turnbase/driver.mjs`.
@@ -15,7 +15,8 @@ endpoints are on loopback only: platform `8081`, game host `8082`. The driver is
 
 Docker with compose v2, Node 22, and the game's `node_modules` (the driver borrows its `ws`):
 `turnbase-game-tictactoe/node_modules/ws` must exist. The images
-`turnbase/platform:dev`, `turnbase/game-host:dev`, `turnbase/frontend:dev` must be built; a
+`turnbase/platform:dev`, `turnbase/game-host:dev`, `turnbase/frontend:dev` and `turnbase/game-sandbox:dev`
+(`docker build -t turnbase/game-sandbox:dev -f turnbase-game-host/sandbox/Dockerfile turnbase-game-host`) must be built; a
 `target/seed-bundles/<gameId>.zip` (Tic-Tac-Toe and 7 Wonders Duel, from `scripts/seed-bundles.sh`) is what gets seeded.
 
 ## 1. Secrets (once)
@@ -64,7 +65,7 @@ speaks real STOMP over `/ws`, and prints one JSON line. Observed output of `game
 ```
 
 It exits non-zero if a spectator action is not refused or the outsider receives any frame. The first
-`warmOrColdStartMs` after a boot is the cold figure (6.5 s was seen in the review); run `game` twice to
+`warmOrColdStartMs` after a boot is the cold figure (about 1.6 s; 0.1 s after that); run `game` twice to
 get the warm one. The seeded e2e script is a second opinion:
 `cd turnbase-game-tictactoe && node scripts/e2e-roundtrip.mjs` (alice/bob, ends `PASS`).
 

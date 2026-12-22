@@ -33,7 +33,7 @@ TurnBase's backend consists of two independently deployable units:
 | Service | Description |
 |---------|-------------|
 | **Platform Monolith** | Single deployable Spring Boot application containing all platform domain logic: user accounts, authentication, room management, game catalog, notifications, friend system, game history, leaderboards, and the WebSocket Gateway. Also contains the Orchestration logic (session routing, action queuing, effect delivery) previously described as the "Orchestration Service" in `platform-architecture.md`. |
-| **Game Host** | Separate deployable service that has game code executed in isolation (a gVisor sandbox per room, created by a separate launcher container; Espresso contexts until that is the default, ADR-0023) and manages session state. Independently scalable due to distinct runtime and resource profile. Fully specified in `platform-architecture.md`. |
+| **Game Host** | Separate deployable service that has game code executed in isolation (a gVisor sandbox per room, created by a separate launcher container, ADR-0023) and manages session state. Independently scalable due to distinct runtime and resource profile. Fully specified in `platform-architecture.md`. |
 
 The Platform Monolith communicates with the Game Host over gRPC. All other inter-domain communication is in-process within the monolith.
 

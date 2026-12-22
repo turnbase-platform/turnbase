@@ -5,16 +5,9 @@ This document defines the requirements for the game execution infrastructure: ho
 > **Note:** This document uses "Orchestration Service" as a logical component name. As clarified in `platform-operations.md`, the Orchestration Service is a domain within the Platform Monolith, not a separately deployed process. References here describe logical responsibilities and module boundaries, not deployment boundaries.
 
 > **Current state (2026-12-22, [ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)).** Every
-> game is untrusted, official ones included, and runs in a gVisor sandbox of its own, one per room. The
-> requirements below say what that runtime must do. Two things are not true yet:
-> - **The sandbox is not the default.** Until `IMP-M22-07`, a default installation runs games in Espresso inside
->   the Game Host's own JVM, one context per game version. That runtime does **not** meet FR-CTX-003, 004, 005 and
->   007, FR-SEC-001 and 005 or NFR-SEC-001 to 003 against a hostile game: on GraalVM CE, file system and network
->   access leak to the host and there is no heap cap per context
->   ([spike results](../reviews/2026-07-02-mvp-readiness/espresso-spike-results.md)). It is acceptable only
->   because the games it runs are the official ones.
-> - **Uploads are closed**, for every language, until the sandbox has passed the hostile-game tests in the deployed
->   environment and somebody independent has reviewed it (`IMP-M22-08`).
+> game is untrusted, official ones included, and runs in a gVisor sandbox of its own, one per room. That is the
+> only runtime. **Uploads are still closed**, for every language, until the sandbox has passed the hostile-game tests
+> in the deployed environment (`IMP-M22-05`) and somebody independent has reviewed it (`IMP-M22-08`).
 >
 > `FR-SCALE-*` stays deferred until after the MVP (ADR-0001, ADR-0003). "Context" in requirement titles and IDs
 > is the older name for what is now a sandbox; the IDs are kept because other documents cite them.
@@ -31,7 +24,7 @@ This document defines the requirements for the game execution infrastructure: ho
 
 - [websocket.md](../specs/api-design/websocket.md) — STOMP-over-WebSocket: topics, authentication, message envelope for game and lobby events. Its **Game Session Protocol** section is the client-facing realization of FR-DELIVER-001…006: which destination each effect type is delivered on, the game event catalogue, `resync`-based client catch-up, and action-send authorization.
 - [internal-grpc/](../specs/internal-grpc/INDEX.md) — Orchestration Service ↔ Game Host gRPC contract: `gamehost.proto`, topology decision, dispatch/registry services, error model
-- [game-host/](../specs/game-host/INDEX.md) — Game Host & execution internals: the server-side realization of the FR-CTX/FR-SESS/FR-LOAD/FR-ORCH/FR-ROUTE/FR-DELIVER/FR-FAIL requirements — session/state model, crash recovery, effect delivery, and both runtimes: the gVisor sandbox (`game-sandbox.md`) and Espresso, still the default (`game-host-internals.md`)
+- [game-host/](../specs/game-host/INDEX.md) — Game Host & execution internals: the server-side realization of the FR-CTX/FR-SESS/FR-LOAD/FR-ORCH/FR-ROUTE/FR-DELIVER/FR-FAIL requirements — session/state model, crash recovery, effect delivery (`game-host-internals.md`), and the gVisor sandbox each game runs in (`game-sandbox.md`)
 
 ---
 
@@ -40,7 +33,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | Role | Description |
 |------|-------------|
 | Orchestration Service | Platform microservice that manages game sessions: queues actions, routes inputs to Game Hosts, delivers effects to player clients, manages session lifecycle |
-| Game Host | Platform-internal application that obtains a sandbox for each room, sends it the game code and the inputs, checks every reply, and holds game state in local memory with persistence to Redis. It runs no game code itself (with Espresso, still the default, it does) |
+| Game Host | Platform-internal application that obtains a sandbox for each room, sends it the game code and the inputs, checks every reply, and holds game state in local memory with persistence to Redis. It runs no game code itself |
 | Sandbox launcher | Separate container that creates and destroys gVisor sandboxes on the Game Host's request. No network, no credentials; the only component with the privileges to create one |
 | Room Service | Platform microservice managing room lifecycle; signals game start/end to the Orchestration Service |
 | WebSocket Gateway | Platform component maintaining persistent connections to player clients; receives effect deliveries from the Orchestration Service |
@@ -55,10 +48,9 @@ This document defines the requirements for the game execution infrastructure: ho
 | Term | Meaning |
 |------|---------|
 | **Sandbox** | One gVisor sandbox holding one Java 21 process that runs one game for one room. It has its own memory, limits and process space, no network and no writable disk. Never reused for another room. |
-| **Truffle Context** | The Espresso equivalent, still the default until `IMP-M22-07`: a guest environment inside the Game Host's JVM, one per (game title, version) pair and shared by its sessions. |
 | **Game Host Container** | The container running the Game Host application. It holds no privileges beyond access to the launcher's socket. |
 | **Session** | One active game instance, identified by a unique session ID (UUID). A session has one sandbox at a time; if that sandbox is lost, the session continues in a new one from its stored state. |
-| **Context Key** | The combination of game ID and game version. It selects the game code to load; under Espresso it also identifies the shared context. |
+| **Context Key** | The combination of game ID and game version. It selects the game code to load. |
 | **Artifact Store** | A storage backend holding game bundles. Abstracted behind an interface to support local filesystem (development), MinIO (local Kubernetes), and S3 (production). |
 | **Action Queue** | The actions of one session that wait for their turn, in arrival order. Held in the memory of the platform instance that owns the room, and bounded. Not durable: see FR-ROUTE-003. |
 
@@ -66,7 +58,7 @@ This document defines the requirements for the game execution infrastructure: ho
 
 ## Functional Requirements
 
-### Game Host — Truffle Context Management
+### Game Host — Sandbox Management
 
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
@@ -80,7 +72,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | FR-CTX-008 | Resource limits — CPU | A sandbox must have a hard CPU share and a hard thread limit, and each invocation a configurable wall-clock limit (default: 5 seconds, consistent with `game-contracts.md` NFR-REL-002). A call that exceeds the limit fails and its sandbox is destroyed. The number of calls that may be slow at the same time must be bounded, so that slow rooms cannot delay the others. | Must |
 | FR-CTX-009 | Idle eviction | A sandbox whose room has had no input for a configurable time (default: 5 minutes) is destroyed. The session is not ended by this: its next input restores it in a new sandbox (FR-CTX-002). | Should |
 | FR-CTX-010 | Bounded number of sandboxes | The number of live sandboxes must be capped by configuration, so that their memory limits cannot add up to more than the machine has. At the cap a new game is refused; a running one is never evicted to make room. | Must |
-| FR-CTX-011 | Standard Java for `jvm` games | A game declaring the `jvm` runtime type must run as a standard JAR on an ordinary Java 21 runtime inside its sandbox. Game backend code must not use Java 22+ APIs. (Until `IMP-M22-07` the default runtime is GraalVM Espresso, also a Java 21 guest.) | Must |
+| FR-CTX-011 | Standard Java for `jvm` games | A game declaring the `jvm` runtime type must run as a standard JAR on an ordinary Java 21 runtime inside its sandbox. Game backend code must not use Java 22+ APIs. | Must |
 | FR-CTX-012 | Polyglot extensibility | The architecture must allow other languages for future game backends, by putting another runtime inside the sandbox. Adding one requires no changes to the Orchestration Service or the game contracts, and no different level of trust. | Should |
 
 ### Game Host — Session Management
@@ -122,7 +114,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | FR-ORCH-001 | Session creation | When the Room Service signals a game start, the Orchestration Service must create a session record, select a Game Host instance (one that has or can load the required game version context), and send the `init` input. | Must |
 | FR-ORCH-002 | Session routing | The Orchestration Service must maintain a mapping of session ID to Game Host instance, stored in Redis. All inputs for a session are routed to the same Game Host for the lifetime of the session. Any Orchestration Service replica can read this mapping and route accordingly. | Must |
 | FR-ORCH-003 | Session termination | When the Game Host returns a `game_over` effect or a session fails, the Orchestration Service must mark the session as terminated, notify the Room Service (to transition the room to Lobby state), and deliver final effects to player clients. | Must |
-| FR-ORCH-004 | Game Host selection | When creating a session, the Orchestration Service must prefer a Game Host instance that already serves the required game version. If no such instance exists, any available instance is selected. (The preference pays off under Espresso, which starts slowly without a loaded context. A blank sandbox fits any game.) | Must |
+| FR-ORCH-004 | Game Host selection | When creating a session, the Orchestration Service must prefer a Game Host instance that already serves the required game version. If no such instance exists, any available instance is selected. (The preference saves fetching the bundle again. A blank sandbox fits any game.) | Must |
 | FR-ORCH-005 | Game Host failure detection | If a Game Host instance becomes unreachable (health check failure, timeout, crash), the Orchestration Service must reassign affected sessions to another available Game Host instance. The new Game Host loads state from Redis and resumes processing. | Must |
 | FR-ORCH-006 | Orchestration Service statelessness | The Orchestration Service must be stateless — all session metadata, routing tables, and action queues are stored in Redis. Any Orchestration Service replica can handle any request. | Must |
 | FR-ORCH-007 | Orchestration Service horizontal scaling | Multiple Orchestration Service replicas may run concurrently behind a load balancer. No session affinity is required at the Orchestration Service level. | Must |
@@ -152,7 +144,7 @@ This document defines the requirements for the game execution infrastructure: ho
 
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
-| FR-SEC-001 | gVisor sandbox | Game code must run inside a gVisor sandbox, which answers its system calls in a user-space kernel instead of passing them to the host's. The Game Host itself runs no game code and does not need gVisor. **Met by the sandbox runtime, not by Espresso, which is the default until `IMP-M22-07`.** | Must |
+| FR-SEC-001 | gVisor sandbox | Game code must run inside a gVisor sandbox, which answers its system calls in a user-space kernel instead of passing them to the host's. The Game Host itself runs no game code and does not need gVisor. | Must |
 | FR-SEC-002 | No outbound network | Game Host containers must have no outbound network access except to: the Orchestration Service (gRPC), the Artifact Store (artifact fetching), Redis (state persistence), and the Kubernetes health check endpoint. All other network traffic must be blocked. | Must |
 | FR-SEC-003 | Read-only filesystem | The Game Host container's filesystem must be read-only, except for a designated temporary directory used for the artifact cache. | Must |
 | FR-SEC-004 | Non-root execution | The Game Host process must run as a non-root user inside the container. | Must |
@@ -180,13 +172,13 @@ This document defines the requirements for the game execution infrastructure: ho
 | FR-FAIL-004 | State durability | Game state is persisted to Redis after each successful handler invocation. When a Game Host container crashes, state in local memory is lost but the last persisted state in Redis is available for recovery. At most the action being processed at the time of the crash is lost (FR-ROUTE-003). | Must |
 | FR-FAIL-005 | Graceful session termination | When a session is permanently failed (after retry limit), the Orchestration Service must clean up the session's state from Redis, notify the Room Service (to transition the room to Lobby state), and deliver a failure notification to all player clients via the WebSocket Gateway. | Must |
 | FR-FAIL-006 | Redis failure handling | If Redis becomes unavailable, the Game Host must continue processing actions using local memory state but must not acknowledge action completion to the Orchestration Service until Redis persistence succeeds. If Redis is unavailable for a configurable duration (default: 60 seconds), affected sessions are failed gracefully. **This requirement covers unavailability only.** Redis *data loss* — reachable, but state gone — is a different condition with a different response, handled by reconciliation (`platform-operations.md` FR-JOB-007/008). The distinction is load-bearing: an errored or timed-out command is evidence of unavailability and must never be read as evidence of absence, or a transient outage would be repaired as though every session had been lost. | Must |
-| FR-FAIL-007 | Sandbox crash isolation | If a sandbox ends unexpectedly (out of memory, a crash, a forbidden system call), only its own room is affected. The session's state remains in Redis and its next input continues from it in a new sandbox. (Under Espresso the unit is a context, so every room of that game version is affected.) | Must |
+| FR-FAIL-007 | Sandbox crash isolation | If a sandbox ends unexpectedly (out of memory, a crash, a forbidden system call), only its own room is affected. The session's state remains in Redis and its next input continues from it in a new sandbox. | Must |
 
 ### Observability
 
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
-| FR-OBS-001 | Metrics — sandbox count | The Game Host must expose the number of live sandboxes (under Espresso: of active Truffle contexts) as a metric. | Must |
+| FR-OBS-001 | Metrics — sandbox count | The Game Host must expose the number of live sandboxes as a metric. | Must |
 | FR-OBS-002 | Metrics — session count | The Game Host must expose the total active session count and the session count per game version as metrics. | Must |
 | FR-OBS-003 | Metrics — memory per game | Memory use per sandbox must be available as a metric, taken from outside the sandbox. (Not implemented; `IMP-M22-06`.) | Should |
 | FR-OBS-004 | Metrics — action latency | The Game Host must expose action processing latency (time from input received to response returned) as a histogram metric. | Must |
@@ -207,11 +199,11 @@ This document defines the requirements for the game execution infrastructure: ho
 | NFR-PERF-003 | Performance | Action routing overhead (Orchestration Service queue to Game Host invocation, excluding game processing) | < 50ms p95 | Should |
 | NFR-PERF-004 | Performance | Effect delivery overhead (Game Host response to WebSocket Gateway push) | < 50ms p95 | Should |
 | NFR-SEC-001 | Security | Game code must not be able to access memory, state, or data belonging to other games or sessions | Complete isolation | Must |
-| NFR-SEC-002 | Security | Game code must not be able to access the host filesystem, network, or any platform-internal services; it can only answer the calls the Game Host makes to it (see *Current state* above for the Espresso default) | Zero capability by default | Must |
+| NFR-SEC-002 | Security | Game code must not be able to access the host filesystem, network, or any platform-internal services; it can only answer the calls the Game Host makes to it | Zero capability by default | Must |
 | NFR-SEC-003 | Security | A vulnerability in game code must not compromise the Game Host process, the launcher or the machine under them (FR-SEC-005) | Defense in depth | Must |
 | NFR-SCALE-001 | Scalability | The platform must support at least 500 concurrent game sessions across all Game Host containers | 500 sessions | Must |
 | NFR-SCALE-002 | Scalability | The platform must support at least 200 distinct game titles with active sessions concurrently | 200 game titles | Should |
-| NFR-REL-001 | Reliability | A crash of one game must not affect other rooms on the same Game Host | Blast radius: one room (one game version under Espresso) | Must |
+| NFR-REL-001 | Reliability | A crash of one game must not affect other rooms on the same Game Host | Blast radius: one room | Must |
 | NFR-REL-002 | Reliability | Game Host container crashes must be detected and affected sessions failed within a bounded time | < 30s detection | Must |
 | NFR-AVAIL-001 | Availability | At least one Game Host container must be available at all times for the primary runtime type | 99% uptime (`platform-operations.md` NFR-AVAIL-001; OQ-004) | Should |
 
@@ -221,8 +213,8 @@ This document defines the requirements for the game execution infrastructure: ho
 
 | ID | Description |
 |----|-------------|
-| CON-001 | Games run in gVisor sandboxes (`runsc`, `systrap` platform, x86-64), created by a launcher outside the Game Host (ADR-0023). Until `IMP-M22-07` the default is GraalVM Community Edition with Truffle and Espresso inside the Game Host, which **executes** untrusted Java but does not **isolate** it (ADR-0005). |
-| CON-002 | JVM game code targets Java 21. In a sandbox it runs on an ordinary Java 21 runtime; under Espresso, on a Java 21 guest. |
+| CON-001 | Games run in gVisor sandboxes (`runsc`, `systrap` platform, x86-64), created by a launcher outside the Game Host (ADR-0023). |
+| CON-002 | JVM game code targets Java 21. In its sandbox it runs on an ordinary Java 21 runtime. |
 | CON-003 | gVisor sandboxes game processes, one per room; it is not the runtime of the Game Host's own container. |
 | CON-004 | Orchestration Service ↔ Game Host communication uses gRPC. |
 | CON-005 | Effect delivery from Orchestration Service to WebSocket Gateway uses direct push (no intermediate message bus). |
@@ -230,7 +222,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | CON-007 | Artifact storage is abstracted behind an interface supporting local filesystem, MinIO (S3-compatible), and AWS S3. |
 | CON-008 | Infrastructure runs on Kubernetes. Development uses Docker Desktop Kubernetes or equivalent local cluster. Production targets cloud Kubernetes. |
 | CON-009 | All services are designed with cloud-native architecture in mind, but initial development and testing is fully local. |
-| CON-010 | The Game Host and the Platform Monolith run on Java 21 with Spring Boot 4.1+ (ADR-0016). The Game Host uses GraalVM CE for JDK 21 as long as Espresso is in it; the sandbox runtime needs no GraalVM. |
+| CON-010 | The Game Host and the Platform Monolith run on Java 21 with Spring Boot 4.1+ (ADR-0016). Neither needs GraalVM. |
 | CON-011 | Redis is used for game state persistence, action queue durability, and session routing metadata. All Orchestration Service state is stored in Redis, making the service stateless and horizontally scalable. |
 
 ---

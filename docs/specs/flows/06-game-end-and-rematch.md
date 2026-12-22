@@ -159,7 +159,7 @@ outbox row that is false — the room now claims session-2 — so the row is dro
 which is correct. It needs no schema addition and stays correct after the room is purged.
 
 **A teardown outstanding for more than 15 minutes raises `FR-ALERT-007`.** A session never torn down
-pins guest-execution resources for the life of the process, so an unbounded backlog degrades the Game
+keeps its sandbox until it is torn down, so an unbounded backlog degrades the Game
 Host rather than merely leaving stale data.
 
 ---

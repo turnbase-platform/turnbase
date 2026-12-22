@@ -47,7 +47,7 @@ test harness's UX (planned harness spec).
 `runtime: "jvm"` — the only runtime that exists — is **official-only for now**. ADR-0006 decided
 that because Espresso could not isolate untrusted Java. ADR-0023 replaces the reasoning (every game
 is untrusted and gets a gVisor sandbox of its own) but **keeps the gate closed** until that sandbox
-is the default (`IMP-M22-07`) and has had an independent review (`IMP-M22-08`). Opening uploads is a
+has had an independent review (`IMP-M22-08`). Opening uploads is a
 separate decision after that. The gate removes the *untrusted uploader*, not the *pipeline*:
 official games are still archives, still carry manifests, still declare entry points, still need
 unpacking into `/g/{gameId}/{version}/`, and still need a version to become `ACTIVE` exactly once.
@@ -862,7 +862,7 @@ leaks `backend/*.jar` at a URL derivable from the public catalog. **Assumed reso
 list.
 
 **D8 — a game may shade classes the guest bridge also provides.** FR-BUNDLE-003 requires a fat JAR
-with "all non-GDK dependencies", and `game-host-internals.md` §4.2 puts the bridge JAR *and* the game
+with "all non-GDK dependencies", and `game-host-internals.md` §3.2 puts the bridge JAR *and* the game
 JAR on one guest classpath. A game bundling its own Jackson gets whichever the classpath order picks,
 silently, and fails with `NoSuchMethodError` at first invocation. FR-UPLOAD-005 checks only GDK
 classes. **Assumed resolution:** stage F4, warning — a warning rather than a fatal because the correct

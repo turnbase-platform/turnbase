@@ -1,11 +1,11 @@
 # Flow 03 — One Game Turn
 
-Bob submits a move. It reaches the game's Java code inside its isolated runtime (a gVisor sandbox or an Espresso context) and comes back as effects that
+Bob submits a move. It reaches the game's Java code inside its gVisor sandbox and comes back as effects that
 fan out to four different audiences with four different views. This is the hot path — everything
 here runs on every action of every game.
 
 **Components:** browser (platform shell + game iframe), Platform Monolith, Redis, Game Host,
-Espresso guest context.
+game sandbox.
 
 ---
 
@@ -71,7 +71,7 @@ inside the handler — `FR-DELIVER-002`'s filtering is not the only thing keepin
 | 4 | Game Host | `sequence <= lastAppliedSequence` → **replay**: return the retained result, do not re-invoke | — |
 | 5 | Game Host | Otherwise acquire the session's **single-flight lock** | — |
 | 6 | Game Host | GDK Host deserializes the input across the runtime boundary | — |
-| 7 | Game code | `onAction(state, context, input)` under the 5 s handler timeout (`FR-CTX-008`) | guest heap |
+| 7 | Game code | `onAction(state, context, input)` under the 5 s handler timeout (`FR-CTX-008`) | sandbox memory |
 | 8 | Game Host | Serializes the result: new state + ordered effect list | Redis session record |
 | 9 | Game Host | `lastAppliedSequence = 43`; returns the effect list | **Redis** |
 
@@ -86,7 +86,7 @@ socket thread waits for it ([`game-sandbox.md`](../game-host/game-sandbox.md) §
 **Step 5's lock is per session, not per instance.** One game's slow turn cannot block another's, but
 within a session inputs are strictly serial — which is what `FR-RESP-004`'s effect-ordering guarantee
 means in practice and why `REQUEST_GAME_SYNC` is the most expensive frame a client can send: it
-re-enters the guest VM under this same lock.
+calls into the sandbox under this same lock.
 
 **State never crosses the gRPC boundary.** The Game Host returns effects; the state stays in its
 Redis session record. The platform could not interpret it if it received it.
@@ -147,7 +147,7 @@ the snapshot nor delivered — at start, on reconnect, and on late join identica
 **There is no gap detection on the game stream, and clients must not attempt it.** The stream is
 deliberately sparse: a `send_to_player` addressed to Bob consumes a sequence Erin will never see, and
 so does Team A's `send_to_team`. Holes are normal and carry no information. A client that requested a
-snapshot on a "missing" sequence would re-enter the guest VM under the session lock, once per hole,
+snapshot on a "missing" sequence would call into the sandbox under the session lock, once per hole,
 on every turn — a self-inflicted denial of service that looks like correctness.
 
 This is the opposite of the room stream, where `version` is dense because every room event reaches
@@ -160,7 +160,7 @@ every subscriber and a gap really is a gap.
 | Failure | Handling |
 |---|---|
 | Game throws | Counts toward the retry limit (3, `FR-FAIL-003`). Exhausted → session fails gracefully (`FR-FAIL-005`), room to Lobby, `SESSION_FAILED` to clients |
-| Handler timeout (5 s) | The room's sandbox is destroyed (`game-sandbox.md` §7). Treated as a processing failure. Espresso does not enforce it (`game-host-internals.md` §12) |
+| Handler timeout (5 s) | The room's sandbox is destroyed (`game-sandbox.md` §7). Treated as a processing failure. |
 | `DEADLINE_EXCEEDED` / `UNAVAILABLE` | Transport failure — infrastructure signal, not a game fault. Reassign or retry; does **not** consume the game's retry budget |
 | Redis unreachable > 60 s | Affected sessions failed gracefully |
 

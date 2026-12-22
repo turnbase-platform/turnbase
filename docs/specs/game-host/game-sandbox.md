@@ -4,9 +4,8 @@ How a game that may be hostile is run: one gVisor sandbox per room, created by a
 Decided by [ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md), which also holds the
 measurements and, under *What this does not prove*, the limits of the evidence.
 
-> **Not the default yet.** `turnbase.gamehost.runtime` is `espresso` until `IMP-M22-07` changes it. The value `sandbox`
-> selects what is described here. The Espresso runtime is in [`game-host-internals.md`](game-host-internals.md),
-> along with everything the two share: sessions, the Redis record, sequencing, delivery, registration.
+This is the only way a game runs. What happens around it (sessions, the Redis record, sequencing, delivery, registration) is in
+[`game-host-internals.md`](game-host-internals.md).
 
 - **Requirements:** `platform-architecture.md` FR-CTX-001 to FR-CTX-012, FR-SEC-001, FR-SEC-005, FR-FAIL-007,
   NFR-SEC-001 to NFR-SEC-003
@@ -20,7 +19,7 @@ measurements and, under *What this does not prove*, the limits of the evidence.
 2. A sandbox serves one room, once. It is never returned to the pool.
 3. Everything a sandbox writes is treated as written by an attacker.
 4. The Game Host can ask for one more blank sandbox and for nothing else.
-5. If a sandbox cannot be made as specified, no game starts. Nothing falls back to Espresso.
+5. If a sandbox cannot be made as specified, no game starts. There is no other way to run one.
 
 ---
 
@@ -82,8 +81,9 @@ parameters, so a compromised Game Host gains no more than blank sandboxes.
 
 - **Pool.** Blank sandboxes hold no game, so any room can use any of them and the pool does not grow with the catalogue.
   Refilling starts one at a time, so it competes little with rooms being played.
-- **Cap.** `SANDBOX_MAX` counts every live sandbox, pooled ones included. At the cap a connection is closed at once and the
-  start is refused.
+- **Cap.** `SANDBOX_MAX` is the number of rooms; blank sandboxes in the pool are not counted. At the cap a connection is closed
+  at once and the start is refused. The Platform is given the same number (`TURNBASE_MAX_SESSIONS_PER_HOST` in Compose,
+  `gamehost.sandbox.maxRooms` in Helm), so it stops choosing the host in time. Sizing: `../deployment/local-environment.md` §7.9.
 - **Limits are a condition for running.** The launcher sets up its cgroups first and exits if it cannot.
 - **Socket.** Readable and writable by the Game Host's group only.
 
@@ -91,12 +91,19 @@ parameters, so a compromised Game Host gains no more than blank sandboxes.
 |---|---|---|
 | `SANDBOX_SOCKET` | `/run/turnbase-sandbox/launcher.sock` | Where it listens |
 | `SANDBOX_POOL_SIZE` | `2` | Blank sandboxes kept booted |
-| `SANDBOX_MAX` | `16` | Live sandboxes at one time |
+| `SANDBOX_MAX` | `50` | Rooms at one time; the pool comes on top |
 
-**Its container** has no network, a read-only root, no shell, `no-new-privileges`, and a writable cgroup tree (Docker 28 or
-later). The definition is `launcher.yml` in `turnbase-game-host/sandbox/`, together with both profiles. The tests start the launcher from
-it, and `deploy/compose/sandbox/` in `turnbase-platform` holds copies (`../../implementation/conventions.md` §5). There is no
-Kubernetes definition yet (`IMP-M22-07`).
+**Its container** has no network (in Compose), a read-only root, no shell and `no-new-privileges`. Its first program, `launch.c`,
+makes the container's own cgroup tree writable, drops every supplementary group, and becomes the launcher. The definition is `launcher.yml` in `turnbase-game-host/sandbox/`, together with both profiles. The tests start the launcher from
+it, and `deploy/compose/sandbox/` in `turnbase-platform` holds copies (`../../implementation/conventions.md` §5).
+
+**On Kubernetes** the launcher is a sidecar in every Game Host pod, with the same privileges (`gamehost-deployment.yaml`; needs
+Kubernetes 1.33, cgroup v2 and x86-64 nodes). Three things differ from Compose:
+
+- It shares the pod's network, because containers of a pod always do. `seccomp.json` still refuses it every internet socket.
+- `seccomp.json` must be a file on the node. A DaemonSet of the chart writes it. On a new node the launcher can fail once with
+  `CreateContainerError` until the file is there, then starts by itself.
+- The namespace must allow the `privileged` Pod Security level, because of `SYS_ADMIN` and the DaemonSet's `hostPath`.
 
 Every other capability is dropped. The process that runs a game holds none at all.
 
@@ -115,7 +122,7 @@ Every other capability is dropped. The process that runs a game holds none at al
 
 **AppArmor is needed, not optional.** Without it, whoever takes over the launcher can mount a second, writable `/proc` and
 change settings of the host's kernel; that was tried and it worked. The profile must be loaded on the machine first
-(`apparmor_parser -r`), otherwise the container does not start there. Docker Desktop's kernel has no AppArmor and silently
+(`apparmor_parser -r`), on Kubernetes on every node, otherwise the container does not start there. Docker Desktop's kernel has no AppArmor and silently
 ignores the setting, so **a sandbox stack on Docker Desktop is for development only**.
 
 **Its image** holds a Java runtime, the gVisor programs a start needs and the launcher's classes, nothing of a distribution. The
@@ -190,8 +197,8 @@ lane (`RoomLane`), not on a socket thread:
 - A socket that joined or left is never refused, because nobody could be told to try again. The connection limits bound how many
   there are.
 
-Host selection still prefers a host that reports the game version (`game-host-internals.md` §11), but it gains nothing here, since
-a blank sandbox fits every game. The guest boot limits, the context budget and the warm-up of that document do not apply.
+Host selection still prefers a host that reports the game version (`game-host-internals.md` §11). It gains only the
+download of the JAR, since a blank sandbox fits every game.
 
 ---
 
@@ -233,13 +240,11 @@ gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22
 
 | Key | Default | Meaning |
 |---|---|---|
-| `turnbase.gamehost.runtime` | `espresso` | `sandbox` selects this runtime. No Espresso object exists in the process then |
 | `turnbase.gamehost.sandbox.socket` | `/run/turnbase-sandbox/launcher.sock` | The launcher's socket |
 | `turnbase.gamehost.sandbox.start-timeout` | `10s` | Longest wait for a sandbox to take its game |
 | `turnbase.gamehost.sandbox.max-slow-calls` | `8` | How many calls may be slow at once (§6) |
-
-`turnbase.gamehost.context-idle-eviction` applies to both runtimes. `turnbase.gamehost.handler-timeout` (5 s) is enforced by this one only
-(`game-host-internals.md` §12).
+| `turnbase.gamehost.context-idle-eviction` | `5m` | A sandbox unused for this long is destroyed (§6) |
+| `turnbase.gamehost.handler-timeout` | `5s` | Longest a game may take to answer (`game-host-internals.md` §12) |
 
 ---
 
@@ -260,7 +265,7 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 
 | Question | Item |
 |---|---|
-| Kubernetes | `IMP-M22-07` |
+| A cluster with AppArmor and several nodes; the chart was tried on one local node without AppArmor | `IMP-M22-05` |
 | Separate machines, simultaneous attacks | `IMP-M22-05` |
 | gVisor's own signals | `IMP-M22-06` |
 | Review by somebody who did not build it | `IMP-M22-08` |

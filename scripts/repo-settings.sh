@@ -35,7 +35,7 @@ desc() {
     turnbase-common) echo "TurnBase internal shared library: gRPC stubs and shared models" ;;
     turnbase-sdk) echo "TurnBase Game Development Kit — the Java and TypeScript SDK for building games" ;;
     turnbase-platform) echo "TurnBase Platform Monolith — Spring Boot 4.1, modular, Java 21" ;;
-    turnbase-game-host) echo "TurnBase Game Host — GraalVM Espresso sandbox that runs game backends" ;;
+    turnbase-game-host) echo "TurnBase Game Host — runs every game backend in a gVisor sandbox of its own" ;;
     turnbase-frontend) echo "TurnBase web app — React 19, TypeScript, Astryx" ;;
     turnbase-game-tictactoe) echo "Tic-Tac-Toe for TurnBase — the reference game built on the SDK" ;;
     turnbase-game-7wonders-duel) echo "7 Wonders Duel for TurnBase — an unofficial implementation built on the SDK" ;;
@@ -49,7 +49,7 @@ topics() {
     turnbase-common) echo "turnbase grpc java" ;;
     turnbase-sdk) echo "turnbase sdk game-development java typescript" ;;
     turnbase-platform) echo "turnbase spring-boot spring-modulith java websocket" ;;
-    turnbase-game-host) echo "turnbase graalvm espresso sandbox java grpc" ;;
+    turnbase-game-host) echo "turnbase gvisor sandbox java grpc" ;;
     turnbase-frontend) echo "turnbase react typescript vite websocket" ;;
     turnbase-game-tictactoe) echo "turnbase tic-tac-toe game-development" ;;
     turnbase-game-7wonders-duel) echo "turnbase 7-wonders-duel game-development" ;;

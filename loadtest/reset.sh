@@ -18,12 +18,11 @@ kubectl exec statefulset/turnbase-postgres -- psql -v ON_ERROR_STOP=1 -U turnbas
   "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT USAGE, CREATE ON SCHEMA public TO turnbase_app; CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS btree_gin; CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
 kubectl exec statefulset/turnbase-redis -- sh -c 'redis-cli -a "$TURNBASE_REDIS_PASSWORD" FLUSHALL' 2>/dev/null
 
-# Platform first (it runs Flyway and seeds). The Game Host boot wedges about one time in five and the
-# supervisor restarts it, so allow two rounds.
+# Platform first (it runs Flyway and seeds).
 kubectl scale deploy/turnbase-platform --replicas=1
 kubectl rollout status deploy/turnbase-platform --timeout=300s
 kubectl scale deploy/turnbase-gamehost --replicas=1
-kubectl rollout status deploy/turnbase-gamehost --timeout=300s || kubectl rollout status deploy/turnbase-gamehost --timeout=300s
+kubectl rollout status deploy/turnbase-gamehost --timeout=300s
 kubectl scale deploy/turnbase-frontend --replicas=1
 kubectl rollout status deploy/turnbase-frontend --timeout=300s
 echo "RESET OK"

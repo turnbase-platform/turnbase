@@ -34,7 +34,7 @@ effect model and `Effects` factory, the per-hook result types, the structured
 
 - Frontend GDK (`TurnBaseClient`, postMessage callbacks, `sendAction`) —
   reserved for a sibling `frontend-gdk-api.md`.
-- GDK Host internals (in-process invocation, Truffle contexts, serialization
+- GDK Host internals (invocation, sandboxes, serialization
   engine) — `../game-host/game-host-internals.md`.
 - Game bundle/manifest format, upload pipeline, test harness — covered by
   `game-development-experience.md` and forthcoming specs.
@@ -574,7 +574,7 @@ enforce them, surfacing violations as the `GameFailureKind` values in
 | Rule | Detail | Wire mapping on violation |
 |------|--------|---------------------------|
 | Pure function of inputs | A hook's output must depend only on `(state, context)`. No mutable static state, no clocks, no randomness without a seed carried in state. **The seed comes from `InitContext.seed()`** (§4) — a rule forbidding unseeded randomness is unsatisfiable for any game with hidden information unless the platform supplies one, so it does. | — (correctness) |
-| No external I/O | No network, filesystem, or external calls (CON-005). The only interaction is the in-process GDK Host invocation. | — (contract obligation; **enforced outside the JVM** by the game's gVisor sandbox, `../game-host/game-sandbox.md`; under the Espresso runtime by the container only, `../game-host/game-host-internals.md` §4) |
+| No external I/O | No network, filesystem, or external calls (CON-005). The only interaction is the in-process GDK Host invocation. | — (contract obligation; **enforced outside the JVM** by the game's gVisor sandbox, `../game-host/game-sandbox.md`) |
 | No self-initiated comms | A hook only produces output in response to an input (FR-PROC-003). Timers/delayed events must be derived from future actions, holding deadlines in state. | — |
 | Sequential processing | Inputs for a session are delivered one at a time, in arrival order (FR-PROC-001/002). Hooks need not be thread-safe across sessions but must not share state between sessions. | — |
 | Handler timeout | A hook must return within the configured budget (default **5 s**, NFR-REL-002). Aim for well under one second: when many games are slow at once, a call that has run for a second may be ended early. | `TIMEOUT` |

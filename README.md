@@ -30,8 +30,7 @@ flowchart LR
 ```
 
 The platform knows nothing about any game: every game counts as untrusted. Game code runs isolated in a
-separate service: in GraalVM Espresso by default, or in a [gVisor sandbox per room](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md),
-which is merged, optional and due to replace it. Game UIs run in sandboxed iframes that can only talk to the shell by `postMessage`. Where each part lives:
+separate service, each room in a [gVisor sandbox of its own](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md). Game UIs run in sandboxed iframes that can only talk to the shell by `postMessage`. Where each part lives:
 [`ARCHITECTURE.md`](ARCHITECTURE.md); the end-to-end journeys: [`docs/specs/flows/`](docs/specs/flows/INDEX.md);
 the decisions and their reasons: [23 ADRs](docs/decisions/INDEX.md).
 
@@ -41,7 +40,7 @@ the decisions and their reasons: [23 ADRs](docs/decisions/INDEX.md).
 |---|---|
 | [`turnbase`](https://github.com/turnbase-platform/turnbase) | This repository: documentation, specifications, the build plan, and the submodules below |
 | [`turnbase-platform`](turnbase-platform) | The Platform Monolith (Java 21, Spring Boot 4.1) |
-| [`turnbase-game-host`](turnbase-game-host) | The Game Host: runs game backends isolated, in Espresso or in gVisor sandboxes |
+| [`turnbase-game-host`](turnbase-game-host) | The Game Host: runs game backends isolated, one gVisor sandbox per room |
 | [`turnbase-frontend`](turnbase-frontend) | The platform frontend (React 19, TypeScript, [Astryx](https://github.com/facebook/astryx)) |
 | [`turnbase-sdk`](turnbase-sdk) | The public SDK: `TurnBaseGame`, the test harness, and the FE GDK |
 | [`turnbase-common`](turnbase-common) | Internal shared library: the gRPC stubs |
