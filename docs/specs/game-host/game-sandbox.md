@@ -96,7 +96,7 @@ parameters, so a compromised Game Host gains no more than blank sandboxes.
 **Its container** has no network, a read-only root and six capabilities: `SYS_ADMIN`, `SYS_CHROOT`, `SETUID`, `SETGID`,
 `SETPCAP`, `SYS_PTRACE`. It runs without Docker's default seccomp and AppArmor profiles and needs a writable cgroup tree
 (Docker 28 or later). That is more than it should end up with, and reducing it is `IMP-M22-03`. The compose definition is
-`deploy/compose/docker-compose.sandbox.yml` in `turnbase-platform`; there is no Kubernetes definition yet (`IMP-M22-05`).
+`deploy/compose/docker-compose.sandbox.yml` in `turnbase-platform`; there is no Kubernetes definition yet (`IMP-M22-07`).
 
 ---
 
@@ -200,7 +200,8 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 |---|---|
 | The launcher's six capabilities and its missing seccomp and AppArmor profiles | `IMP-M22-03` |
 | A slow game may hold a Game Host thread for the 30 s handler timeout | `IMP-M22-04` |
-| Kubernetes, separate machines, simultaneous attacks | `IMP-M22-05` |
+| Kubernetes | `IMP-M22-07` |
+| Separate machines, simultaneous attacks | `IMP-M22-05` |
 | gVisor's own signals | `IMP-M22-06` |
 | Review by somebody who did not build it | `IMP-M22-08` |
 | Side channels between sandboxes on one CPU | Not tested; in scope for `IMP-M22-08` |

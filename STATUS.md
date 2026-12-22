@@ -22,6 +22,8 @@
 ## Next Priorities
 
 - `IMP-M22-03` (fewer launcher privileges, smaller image) and `IMP-M22-04` (shorter handler limit): both can start now.
+- Then `IMP-M22-07`: sandbox on local Kubernetes, sandbox the default, Espresso and GraalVM removed. It now comes
+  **before** the cloud work (owner, 2026-12-22; ADR-0023 amended).
 - **Design the deployment part of M22** (ADR-0021), the way M21 was planned. `IMP-M22-05` needs the environment it creates.
 - Fix the abandoned-room defect above.
 - Then Phase C (`docs/specs/backlog.md` *Load-test findings*).

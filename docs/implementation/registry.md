@@ -64,10 +64,10 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | `IMP-M22-02` | The gVisor sandbox runtime merged, Espresso still the default | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-01` | DONE |
 | `IMP-M22-03` | Fewer launcher privileges | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
 | `IMP-M22-04` | A shorter handler limit, and a bound on threads slow games hold | `turnbase-game-host`, `turnbase` | `IMP-M22-02` | READY |
-| `IMP-M22-05` | The sandbox on Kubernetes and on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-03`, `IMP-M22-04` | READY |
+| `IMP-M22-05` | The sandbox on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-07` | READY |
 | `IMP-M22-06` | gVisor's own metrics and runtime monitoring | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
-| `IMP-M22-07` | The sandbox is the default, Espresso is removed | `turnbase-game-host`, `turnbase-platform`, `turnbase` | `IMP-M22-05`, `IMP-M22-06` | READY |
-| `IMP-M22-08` | An independent security review | `turnbase` | `IMP-M22-07` | READY |
+| `IMP-M22-07` | The sandbox is the default, Espresso is removed | `turnbase-game-host`, `turnbase-platform`, `turnbase` | `IMP-M22-03`, `IMP-M22-04` | READY |
+| `IMP-M22-08` | An independent security review | `turnbase` | `IMP-M22-05`, `IMP-M22-06` | READY |
 
 **M22 is only partly planned.** These eight items are its game-sandbox part (ADR-0023). The cloud deployment itself (ADR-0021) still needs its design pass; its items are registered when it is planned, and `IMP-M22-05` waits for the environment they create.
 
@@ -149,16 +149,16 @@ serve honest ones. Honest moves answer in milliseconds (7 Wonders Duel: 76 ms at
   with the platform's gRPC deadline still longer than it; a test with more hanging rooms than the bound shows a move
   in an honest room answered within one second.
 
-### IMP-M22-05 — The sandbox on Kubernetes and on separate machines, measured
+### IMP-M22-05 — The sandbox on separate machines, measured
 
 - **Repo:** `turnbase-platform`, `turnbase-game-host`
-- **Depends on:** `IMP-M22-03`, `IMP-M22-04`
+- **Depends on:** `IMP-M22-07`
 - **Read first:** `docs/specs/game-host/game-sandbox.md`; ADR-0021; ADR-0023; `docs/specs/deployment/load-testing.md` §3.4
 - **Satisfies:** `platform-architecture.md` FR-CTX-001, FR-SEC-001
 - **Environment:** the M22 cloud environment. It does not exist until the deployment items are
   registered and built; add the one that creates it to *Depends on* when it is.
-- **Done when:** CI publishes `turnbase-game-sandbox` to GHCR; the Helm chart can run the launcher beside each Game Host, on
-  machines that run neither the platform nor its databases; the start-time, move-time and hostile-game measurements of
+- **Done when:** the launcher and its Game Host run on x86-64 machines that run neither the platform nor its databases; it
+  is recorded whether the launcher also works inside a microVM of the chosen provider, as a second wall; the start-time, move-time and hostile-game measurements of
   ADR-0023 are repeated there and recorded, with several games exhausting CPU and memory at the same time while honest
   rooms are measured; every start is under 10 s.
 
@@ -175,18 +175,24 @@ Today a forbidden call is known from the exit code only: that it happened, not w
 
 ### IMP-M22-07 — The sandbox is the default, Espresso is removed
 
+Comes before the cloud work (owner, 2026-12-22): Espresso isolates nothing, and waiting for an environment that is not
+designed yet would keep the weaker runtime as the default. Games then need an x86-64 machine; an ARM build is not planned.
+
 - **Repo:** `turnbase-game-host`, `turnbase-platform`, `turnbase`
-- **Depends on:** `IMP-M22-05`, `IMP-M22-06`
-- **Read first:** `docs/specs/game-host/game-sandbox.md`; `docs/specs/game-host/game-host-internals.md`; ADR-0018; ADR-0019
+- **Depends on:** `IMP-M22-03`, `IMP-M22-04`
+- **Read first:** `docs/specs/game-host/game-sandbox.md`; `docs/specs/game-host/game-host-internals.md`;
+  `docs/specs/deployment/local-environment.md`; ADR-0018; ADR-0019
 - **Satisfies:** `platform-architecture.md` FR-CTX-001…012
-- **Done when:** the Game Host starts games in sandboxes with no configuration, in compose, Helm and the e2e suite; the
+- **Done when:** the Game Host starts games in sandboxes with no configuration, in compose, Helm and the e2e suite; CI
+  publishes `turnbase-game-sandbox` to GHCR; the Helm chart runs the launcher beside each Game Host, shown by a full game
+  and the hostile-game attacks on the local Kubernetes of `local-environment.md`, before anything of Espresso is deleted; the
   Espresso and polyglot dependencies, the guest bridge, the boot watchdog, the warm-up and their settings are gone, and
   the image runs on a stock Java 21; the documents describe one runtime; the e2e suite passes.
 
 ### IMP-M22-08 — An independent security review
 
 - **Repo:** `turnbase`. Umbrella-only, nothing to bump.
-- **Depends on:** `IMP-M22-07`
+- **Depends on:** `IMP-M22-05`, `IMP-M22-06`
 - **Read first:** ADR-0023; `docs/specs/game-host/game-sandbox.md`; `docs/specs/manifest/bundle-format.md` §1.1
 - **Satisfies:** `platform-architecture.md` FR-SEC-001
 - **Done when:** someone who built none of it has reviewed the launcher, the pipe, the reply checks, the Game Host, and side

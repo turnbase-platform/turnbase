@@ -958,7 +958,7 @@ if the platform start is ever on a request path (scale-to-zero).
 - **No cloud manifests.** ADR-0001 §4. The Helm chart's values are the seam: a cloud deployment
   changes `values-*.yaml`, not templates.
 - **No gVisor `RuntimeClass`, and no sandbox launcher in the Helm chart yet.** gVisor runs inside the launcher's
-  container (§7.8), so the cluster needs no runtime class. Kubernetes support is `IMP-M22-05`; until then the chart
+  container (§7.8), so the cluster needs no runtime class. Kubernetes support is `IMP-M22-07`; until then the chart
   runs Espresso.
 - **No separate Redis instances per concern.** `platform-operations.md` OQ-001 resolved this: one
   instance for game state, leases, rate limits and caching. ADR-0008's note about "a dedicated logical

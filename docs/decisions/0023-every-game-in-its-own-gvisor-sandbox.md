@@ -12,8 +12,13 @@
 - **Designed in:** [`game-sandbox.md`](../specs/game-host/game-sandbox.md)
 
 > **Accepted is not the same as switched on.** The sandbox runtime is in the Game Host, but Espresso stays the
-> default until `IMP-M22-07`, after the sandbox has passed the same tests in the deployed environment
-> (`IMP-M22-05`). Until then a default installation still runs official games in Espresso, and uploads stay closed.
+> default until `IMP-M22-07`. Until then a default installation still runs official games in Espresso, and uploads stay
+> closed.
+>
+> **Amended 2026-12-22 (owner):** `IMP-M22-07` no longer waits for the deployed environment. Espresso goes once the launcher
+> has fewer privileges (`IMP-M22-03`), slow games are bounded (`IMP-M22-04`) and the sandbox has run on a local Kubernetes.
+> The measurements on separate machines (`IMP-M22-05`) follow, and uploads still wait for the review (`IMP-M22-08`).
+> Two consequences are accepted: there is no other runtime to switch back to, and games run on x86-64 machines only.
 
 ## Context
 
@@ -108,8 +113,10 @@ database connection, the room lock and the platform's deadline sweep. The platfo
   official games ran without changes.
 - **A new privileged component** has to be built, patched and watched. gVisor updates become security updates.
 - **JavaScript and Python** games need a runtime inside the sandbox instead of a Truffle language in the Game Host.
-- Espresso, its boot watchdog and the GraalVM base image can be removed, but only after this path has run in the
-  deployed environment.
+- **GraalVM is no longer needed.** ADR-0006 chose it so that one Game Host could run several languages. That still holds
+  without it: the Game Host, the launcher and the pipe are the same for every language, and a language adds a runner and
+  a runtime inside the sandbox, and an SDK. Espresso, its boot watchdog and the GraalVM base image are removed in
+  `IMP-M22-07`.
 
 ## Work
 
@@ -119,9 +126,9 @@ database connection, the room lock and the platform's deadline sweep. The platfo
 | Bring the prototype to production quality and merge it, Espresso still the default | `IMP-M22-02` |
 | Reduce the launcher's privileges: fewer capabilities, seccomp and AppArmor profiles of its own | `IMP-M22-03` |
 | Shorten the 30 s handler limit and bound how many Game Host threads slow games can hold | `IMP-M22-04` |
-| Run it in the M22 environment on separate machines and repeat the start and attack measurements there, including simultaneous attacks | `IMP-M22-05` |
+| After Espresso is gone: run it in the M22 environment on separate machines and repeat the start and attack measurements there, including simultaneous attacks | `IMP-M22-05` |
 | Connect gVisor's metrics and runtime monitoring feed | `IMP-M22-06` |
-| Make the sandbox the default and remove Espresso | `IMP-M22-07` |
+| Run it on a local Kubernetes, make the sandbox the default and remove Espresso (before `IMP-M22-05`) | `IMP-M22-07` |
 | Have the design reviewed independently; only then consider opening uploads | `IMP-M22-08` |
 
 ## Affected documents
