@@ -30,6 +30,7 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 | [0020](0020-platform-horizontal-scaling.md) | The Platform scales horizontally; at least two replicas of each stateless tier | Accepted |
 | [0021](0021-deployment-profiles.md) | Two deployment profiles: scaled Kubernetes and single instance; instance addressing as a contract | Accepted |
 | [0022](0022-distribution-on-github.md) | Distribution on GitHub only: public coordinates `io.github.turnbase-platform` and `@turnbase-platform/gdk`, Pages Maven repositories, release-asset FE GDK | Accepted |
+| [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox (would supersede 0006 §1–4) | Proposed |
 
 ## Provenance
 
@@ -108,3 +109,7 @@ separate process has to kill it.
 
 ADR-0019 was taken on 2026-10-19 by a benchmark under the owner's rule (adopt at 25% less CPU or heap). The
 part worth reading is *Observed on the way*: a JVM can create only twelve Espresso contexts in its lifetime.
+
+ADR-0023 was written on 2026-12-22 from a working prototype, after the owner asked for faster game starts and
+for security to come first. It is **Proposed**: until it is accepted, ADR-0006 stands and official games run in
+Espresso. The part worth reading is *What this does not prove*.
