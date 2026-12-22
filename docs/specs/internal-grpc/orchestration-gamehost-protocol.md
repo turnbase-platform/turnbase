@@ -161,8 +161,8 @@ channel as disposable on `UNAVAILABLE`.
 
 ### Idempotency and exactly-once delivery
 
-Each `ProcessInputRequest` carries a monotonic per-session `sequence`. An action is sent at most
-once (FR-ROUTE-003), but a `player_left` is re-dispatched from its outbox until the Game Host has
+Each `ProcessInputRequest` carries a monotonic per-session `sequence`. An action is sent
+once (FR-ROUTE-003) unless it was overtaken (below), but a `player_left` is re-dispatched from its outbox until the Game Host has
 answered. Rules:
 
 - The Game Host applies each `sequence` **at most once**. It retains the last processed
@@ -170,6 +170,11 @@ answered. Rules:
 - A re-dispatched (duplicate) `sequence` returns the **originally produced effects** with
   `PROCESS_STATUS_OK` — an idempotent replay — so delivery can still complete if the
   first attempt's response was lost.
+- A `sequence` that a later one **overtook** was never applied, and is not a replay. The Game Host
+  answers `OUT_OF_RANGE`, and the Orchestration Service sends the input again under a **new**
+  sequence, for an action as well as for a `player_left`. This cannot apply an input twice: the Game Host
+  never applies a sequence below its last one. After three times in a row an action is rejected
+  (`UNAVAILABLE`) and a `player_left` waits for the next sweep.
 - The Orchestration Service keeps a per-session **"last delivered" watermark** in Redis
   and delivers effects for a given `sequence` to clients only once. Combined with the
   Game Host replay, this yields exactly-once *application* and at-least-once *delivery*
@@ -202,7 +207,8 @@ The per-`sequence` replay rules above make a redelivery harmless **only if it ca
 `sequence`** — which does not happen by default, because a sequence is normally allocated at
 dispatch, so a re-drained outbox row would arrive under a fresh one and be applied a second time.
 The outbox therefore allocates the sequence once, persists it on the row before the first dispatch,
-and reuses it on every retry ([`../platform/data-model.md`](../platform/data-model.md) §4.2). The
+and reuses it on every retry, until the Game Host answers `OUT_OF_RANGE`
+([`../platform/data-model.md`](../platform/data-model.md) §4.2). The
 exactly-once property above covers re-dispatch of an *already allocated* sequence, which is a
 different event from re-drain of an outbox row; conflating the two is what makes this look safe when
 it is not.
@@ -265,6 +271,7 @@ Two tiers, kept strictly separate:
 | `RESOURCE_EXHAUSTED` | Message exceeded the configured size ceiling | Fail the session (oversized effect/state) |
 | `NOT_FOUND` | Session unknown and no Redis state. **Scoped to `ProcessInput` and `Resync` only** — `TerminateSession` returns `OK` for an unknown session (idempotency, above), so a retried teardown is never read as a hard failure | Permanently fail the session |
 | `ABORTED` | The session is still busy with an earlier call and the wait ended (`../game-host/game-sandbox.md` §6). The input was not run | Treat as a processing failure; apply retry-limit semantics. The host is healthy, so it is neither quarantined nor replaced |
+| `OUT_OF_RANGE` | A later `sequence` was applied first; this one never was. `ProcessInput` only | Send the input again under a new sequence. Not a failure, so it does not count toward the retry limit |
 | `FAILED_PRECONDITION` | Context could not be loaded for the session | Fail the session |
 
 **Game-level failures → in-band `ProcessResult`.** When the game *code* fails (threw,

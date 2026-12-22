@@ -352,7 +352,7 @@ Rows are deleted only on confirmed termination. A row older than 15 minutes rais
 CREATE TABLE game_input_outbox (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   session_id    uuid        NOT NULL,
-  sequence      bigint      NULL,        -- allocated once, before first dispatch
+  sequence      bigint      NULL,        -- allocated before first dispatch, replaced only when overtaken
   payload       jsonb       NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now(),
   attempts      integer     NOT NULL DEFAULT 0,
@@ -380,7 +380,15 @@ UPDATE game_input_outbox SET sequence = :seq WHERE id = :id AND sequence IS NULL
 ```
 
 Every subsequent attempt reuses the stored value, so the Game Host's existing at-most-once rule
-applies and a repeat really is a replay. Allocating at drain rather than inside the expiry
+applies and a repeat really is a replay. **One answer replaces the value:** `OUT_OF_RANGE` means that a
+later input was applied first and this one never was, so a new sequence cannot apply it twice. The
+replacement is conditional, so that two instances draining the same row agree on one value:
+
+```sql
+UPDATE game_input_outbox SET sequence = :new WHERE id = :id AND sequence = :overtaken;
+```
+
+Allocating at drain rather than inside the expiry
 transaction avoids burning sequence numbers on a rollback.
 
 **`dispatched_at` is stamped on acknowledgement, never on attempt**, and the distinction is

@@ -357,7 +357,8 @@ idempotency (closes **GAME-B2**):
   "lastAppliedSequence": 42,      // highest sequence *consumed* (CreateSession = 0)
   "lastOutcome":         "OK",    // "OK" | "FAILED" — the outcome at lastAppliedSequence
   "lastEffects":         [ … ],   // effects produced at lastAppliedSequence; [] when FAILED
-  "lastFailure":         null     // the GameFailure at lastAppliedSequence; null when OK
+  "lastFailure":         null,    // the GameFailure at lastAppliedSequence; null when OK
+  "skippedSequences":    [ 40 ]   // below lastAppliedSequence and never applied; newest 64; absent when empty
 }
 ```
 
@@ -380,7 +381,11 @@ idempotency (closes **GAME-B2**):
   input. That is a silent wrong answer: the client is told an action succeeded and handed somebody
   else's effects. `lastAppliedSequence` is therefore the highest sequence **consumed**, not the
   highest successfully applied, and `lastOutcome` says which.
-- **Atomicity requirement.** `{stateJson, lastAppliedSequence, lastOutcome, lastEffects, lastFailure}`
+- **`skippedSequences` tells an overtaken input from a replay.** Both arrive with a sequence at or below
+  `lastAppliedSequence`. Whenever the sequence jumps, the host notes the ones it jumped over, and refuses
+  them later instead of answering `OK` for an input the game never saw. Most gaps are actions that got lost, so
+  the list keeps only the newest 64.
+- **Atomicity requirement.** `{stateJson, lastAppliedSequence, lastOutcome, lastEffects, lastFailure, skippedSequences}`
   MUST be written as **one atomic unit** (a Lua script or `MULTI/EXEC`). A torn write that
   advanced the sequence without the matching state is the exact bug GAME-B2 flags;
   the atomic record forbids it. The failure path writes the same unit — it is not a partial update. A
@@ -423,6 +428,8 @@ keys Orchestration does write.
 **`ProcessInput` (idempotent replay by `sequence`):**
 
 ```
+0. If input.sequence is in record.skippedSequences → OUT_OF_RANGE. It was never applied and
+   never will be under this sequence.
 1. If input.sequence ≤ record.lastAppliedSequence → REPLAY:
      lastOutcome == OK     → return ProcessResult(sequence, OK, record.lastEffects)
      lastOutcome == FAILED → return ProcessResult(sequence, FAILED, record.lastFailure)
@@ -434,6 +441,7 @@ keys Orchestration does write.
 5. On OK: atomically write { stateJson', lastAppliedSequence = input.sequence,
    lastOutcome = OK, lastEffects = effects', lastFailure = null };
    then return ProcessResult(sequence, OK, effects').
+   Here and in step 6, sequences jumped over are added to skippedSequences.
 6. On failure: atomically write { stateJson unchanged, lastAppliedSequence = input.sequence,
    lastOutcome = FAILED, lastEffects = [], lastFailure = failure }; then return
    ProcessResult(sequence, FAILED, failure). The sequence is burned — the game state is
@@ -492,8 +500,10 @@ path room closure uses; the reconciliation sweep
 - **Allocation.** When an action's turn comes, the Orchestration Service assigns a **monotonic
   per-session `sequence`** via a Redis counter (`INCR seq:{sessionId}`) and dials the routed Game
   Host pod (from `routing:{sessionId}`). A `player_left` comes from its database outbox and takes its
-  sequence from the same counter; that it can be overtaken by an action is a defect (`IMP-M22-11`).
-- **Loss (FR-ROUTE-003).** An action is sent at most once and is not stored. A `player_left` stays in
+  sequence from the same counter. It is not in the lane and may be drained by another instance, so it and an
+  action can overtake each other. The host then answers `OUT_OF_RANGE` to the one that came late (§9.1), and
+  that one is sent again under a new sequence.
+- **Loss (FR-ROUTE-003).** An action is not stored, and is sent once unless the host answers `OUT_OF_RANGE`. A `player_left` stays in
   its outbox until the Game Host has answered.
 - **Delivery watermark (exactly-once delivery).** Orchestration keeps
   `delivered:{sessionId}` = highest `sequence` delivered to clients. On receiving

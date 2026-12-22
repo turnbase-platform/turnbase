@@ -68,7 +68,7 @@ inside the handler — `FR-DELIVER-002`'s filtering is not the only thing keepin
 | 1 | Orchestration | Hand the action to the session's lane and release the socket thread; a full lane refuses it (`BUSY`) | pod memory |
 | 2 | Orchestration | When its turn comes: `INCR seq:{sessionId}` → `sequence = 43` | **Redis** |
 | 3 | Orchestration | gRPC `ProcessInput(sessionId, sequence=43, input)` | — |
-| 4 | Game Host | `sequence <= lastAppliedSequence` → **replay**: return the retained result, do not re-invoke | — |
+| 4 | Game Host | `sequence <= lastAppliedSequence` → **replay**: return the retained result, do not re-invoke. If it was jumped over and never applied → `OUT_OF_RANGE`, and Orchestration repeats steps 2 and 3 | — |
 | 5 | Game Host | Otherwise acquire the session's **single-flight lock** | — |
 | 6 | Game Host | GDK Host deserializes the input across the runtime boundary | — |
 | 7 | Game code | `onAction(state, context, input)` under the 5 s handler timeout (`FR-CTX-008`) | sandbox memory |

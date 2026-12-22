@@ -70,7 +70,7 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | `IMP-M22-08` | An independent security review | `turnbase` | `IMP-M22-05`, `IMP-M22-06`, `IMP-M22-09`, `IMP-M22-10` | READY |
 | `IMP-M22-09` | A bound on platform threads hanging games hold | `turnbase-platform`, `turnbase` | `IMP-M22-04` | DONE |
 | `IMP-M22-10` | A room whose start hangs holds no socket threads | `turnbase-platform`, `turnbase` | `IMP-M22-09` | DONE |
-| `IMP-M22-11` | A `player_left` is never overtaken by an action | `turnbase-platform`, `turnbase` | `IMP-M22-09` | READY |
+| `IMP-M22-11` | A `player_left` is never overtaken by an action | `turnbase-platform`, `turnbase-game-host`, `turnbase-common`, `turnbase` | `IMP-M22-09` | DONE |
 
 **M22 is only partly planned.** These eleven items are its game-sandbox part (ADR-0023). The cloud deployment itself (ADR-0021) still needs its design pass; its items are registered when it is planned, and `IMP-M22-05` waits for the environment they create.
 
@@ -245,7 +245,11 @@ every retry, but does not hold the session's `submitLocks`. If an action is disp
 through, for example because its first attempt failed, the Game Host takes the lower sequence for a replay and answers `OK`. The outbox row
 is marked dispatched, and the game never learns that the player left.
 
-- **Repo:** `turnbase-platform`, `turnbase`
+Built in the Game Host, not with a platform lock: any instance may drain the outbox, so a lock in one of them is not enough, and only the
+host knows for certain that a sequence was never applied. It remembers the sequences it jumped over and answers `OUT_OF_RANGE` for them; the
+platform sends the input again under a new sequence. This also covers the reverse, an action overtaken by a `player_left`.
+
+- **Repo:** `turnbase-platform`, `turnbase-game-host`, `turnbase-common`, `turnbase`
 - **Depends on:** `IMP-M22-09`
 - **Read first:** `docs/specs/internal-grpc/orchestration-gamehost-protocol.md` *Idempotency and exactly-once delivery*;
   `docs/specs/platform/data-model.md` §4.2; `docs/specs/game-host/game-host-internals.md` §9
