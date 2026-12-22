@@ -61,7 +61,7 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | ID | Item | Repo | Depends on | Status |
 |---|---|---|---|---|
 | `IMP-M22-01` | ADR-0023 accepted, the corpus follows it | `turnbase` | — | DONE |
-| `IMP-M22-02` | The gVisor sandbox runtime merged, Espresso still the default | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-01` | WIP (session 300) |
+| `IMP-M22-02` | The gVisor sandbox runtime merged, Espresso still the default | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-01` | DONE |
 | `IMP-M22-03` | Fewer launcher privileges | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
 | `IMP-M22-04` | A shorter handler limit, and a bound on threads slow games hold | `turnbase-game-host`, `turnbase` | `IMP-M22-02` | READY |
 | `IMP-M22-05` | The sandbox on Kubernetes and on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-03`, `IMP-M22-04` | READY |

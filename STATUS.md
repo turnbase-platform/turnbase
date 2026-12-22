@@ -7,6 +7,7 @@
 - **Measured on one laptop:** 160 of 160 starts succeeded; from the pool, Tic-Tac-Toe 71 ms and 7 Wonders Duel 366 ms (median); without a ready sandbox 0.8 s and 1.2 s. 7 Wonders Duel moves: median 29 ms, at most 76 ms.
 - **Tested:** `SandboxedGamesIT` plays a hostile game against real gVisor (32 tests): files, network, processes, forged and oversized replies, exhausted memory, threads and CPU, while another room keeps playing.
 - **Documents (`IMP-M22-01`):** new [`game-sandbox.md`](docs/specs/game-host/game-sandbox.md); requirements, specs, flows and five older ADRs follow ADR-0023; M22 opened with `IMP-M22-01…08`.
+- **Also:** Tomcat 11.0.30 in both backends; CVE-2026-118028 (CRITICAL, up to 11.0.27) had turned the platform pipeline red.
 - **Not tested:** Kubernetes, separate machines, several exhausting games at once, side channels.
 
 ## Current State
