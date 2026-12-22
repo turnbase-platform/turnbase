@@ -369,8 +369,8 @@ it, a crash between committing the slot release and calling the Game Host loses 
 permanently, and the game stalls waiting for a player the platform has already removed.
 
 **The `sequence` column is what makes redelivery safe, and it is not optional.** The Game Host
-deduplicates by `sequence`, but a `sequence` is normally allocated by Orchestration *at enqueue*
-(a Redis `INCR`). A re-drained outbox row would therefore be enqueued under a **new** sequence, the
+deduplicates by `sequence`, but a `sequence` is normally allocated by Orchestration *at dispatch*
+(a Redis `INCR`). A re-drained outbox row would therefore be sent under a **new** sequence, the
 Game Host would see a second distinct input, and `player_left` would be applied twice — the replay
 path never engaging. The drain instead allocates the sequence once and persists it before
 dispatching:

@@ -128,6 +128,7 @@ Validation errors are returned on `/user/queue/errors` using the standard error 
 | `NO_TEAM_ASSIGNMENT` | `channel == TEAM` but sender has no team assignment |
 | `TEAM_CHAT_NOT_AVAILABLE` | `channel == TEAM` but the game does not declare team support (FR-TEAM-001 in in-room-chat.md) |
 | `RATE_LIMIT_EXCEEDED` | Chat frame dropped by the Tier 6 `chat` bucket ([rate-limiting.md](rate-limiting.md)) |
+| `ROOM_UNAVAILABLE_RETRY` | The room was too busy to get to the message in time; it was not sent. Carries `retryAfterMs` |
 
 `text` is canonicalized (NFC, control and bidi characters rejected) and its 500-character limit is
 measured in Unicode code points after normalization — see

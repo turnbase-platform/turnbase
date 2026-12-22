@@ -108,7 +108,7 @@ Consequences:
 
 - Every participant's WebSocket connection is on the owning pod, so effect delivery is a **local** `SimpMessagingTemplate.convertAndSend(...)` / `convertAndSendToUser(...)` call — no broker relay, no cross-pod fan-out.
 - There is a **single producer** per session, so per-destination publish order is the order the Orchestration Service intends.
-- Orchestration remains stateless and its state Redis-resident (game-host-internals.md §13); affinity pins only *which replica runs the live dispatcher*, not where the state lives. A pod loss is recovered by **claiming** the room, not by an automatic reassignment: the dead pod's ownership becomes claimable once its liveness lease expires (or immediately, if it drained and released), the first returning client or the reconciliation sweep claims it, and the adopting pod re-creates the dispatcher and re-dispatches the head of `queue:{sessionId}`. Clients then re-sync (below). Exactly-once survives this with no Game Host change — replay by `sequence`, the delivery watermark, and client-side `asOfSequence` dedup already compose to give it. See [ADR-0008](../../decisions/0008-room-ownership-lifecycle.md) and [`../platform/room-lifecycle.md`](../platform/room-lifecycle.md) §1.
+- Orchestration remains stateless and its state Redis-resident (game-host-internals.md §13); affinity pins only *which replica runs the live dispatcher*, not where the state lives. A pod loss is recovered by **claiming** the room, not by an automatic reassignment: the dead pod's ownership becomes claimable once its liveness lease expires (or immediately, if it drained and released), the first returning client or the reconciliation sweep claims it, and play continues from the state in the Game Host's record. Clients then re-sync (below). An action that was waiting or being processed on the dead pod may be lost without an error (`platform-architecture.md` FR-ROUTE-003); the re-synced state shows whether it was applied, and the player can repeat it. See [ADR-0008](../../decisions/0008-room-ownership-lifecycle.md) and [`../platform/room-lifecycle.md`](../platform/room-lifecycle.md) §1.
 
 The broker is configured with `setPreservePublishOrder(true)` so that messages addressed to one client session preserve publish order **across destinations** — necessary because a single game result can produce effects on the session topic, a team topic, and a user queue, whose relative order is significant (FR-RESP-004).
 
@@ -131,7 +131,7 @@ Game messages extend the base envelope with three fields:
 | Field | Description |
 |---|---|
 | `sessionId` | The session the message belongs to. Required on every game message — `/user/queue/game` is not session-scoped in its destination. |
-| `sequence` | The monotonic per-session input sequence allocated by the Orchestration Service in Redis at enqueue time (game-host-internals.md §9.2). `CreateSession` is sequence `0`. |
+| `sequence` | The monotonic per-session input sequence allocated by the Orchestration Service in Redis at dispatch time (game-host-internals.md §9.2). `CreateSession` is sequence `0`. |
 | `index` | 0-based position of the originating effect within that result's effect list. Platform-generated lifecycle events carry `index: -1` (see below). |
 
 `(sequence, index)` is a **unique, totally ordered key** for every message a client can receive in a session. It is what carries the backend's effect-ordering guarantee (FR-RESP-004) onto the wire, and it is the client's dedup key.
@@ -472,7 +472,7 @@ The client maintains `lastApplied = (sequence, index)`, initialised to `(asOfSeq
 | Gap in `sequence` | **Nothing.** Sparse sequences are normal (see above) |
 | WebSocket reconnect | Re-subscribe, re-buffer, re-issue `REQUEST_GAME_SYNC` |
 
-Dedup is required because delivery is **at-least-once**: the exactly-once machinery guarantees an action is *applied* exactly once, but a re-dispatched result or a client reconnect can cause a message to be *delivered* twice (game-host-internals.md §9.2 — "final client-side dedup keyed by `sequence` in the WS layer"). `(sequence, index)` is that key.
+Dedup is required because delivery is **at-least-once**: the exactly-once machinery guarantees an action is *applied* at most once, but a re-dispatched `player_left` or a client reconnect can cause a message to be *delivered* twice (game-host-internals.md §9.2 — "final client-side dedup keyed by `sequence` in the WS layer"). `(sequence, index)` is that key.
 
 ---
 

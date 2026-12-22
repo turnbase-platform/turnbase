@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Amended by:** [ADR-0020](0020-platform-horizontal-scaling.md) (affinity routing by instance hint, release on scale-in; no consistent hashing)
+- **Amended:** 2026-12-22 by the owner. There is no stored session queue: actions waiting on a pod that dies are lost, the game state is not ([`platform-architecture.md`](../requirements/platform-architecture.md) FR-ROUTE-003)
 - **Date:** 2026-08-09
 - **Deciders:** Project owner
 - **Source:** GRMP lesson F3 ("define pod-crash semantics"); self-contradiction found in

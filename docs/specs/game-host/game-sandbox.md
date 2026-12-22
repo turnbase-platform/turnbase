@@ -173,14 +173,22 @@ Loading a game takes no place, because no game code runs then; it has its own li
 The platform waits for each call as well, and must not do so on the threads that read the players' sockets, because every room
 shares those. `GameCallLanes` hands each call to a lane and frees the socket thread at once:
 
-- Each session has one lane for actions and one for resyncs; each room has one for starting its game. A lane runs its calls one at a
-  time, in the order they arrived, on a virtual thread. A hanging game therefore delays only itself.
-- What may wait in a lane is bounded: 16 actions, 64 resyncs, 2 starts. More are refused at once, with the errors in
+- Each session has one lane for actions and one for resyncs; each room has one for starting its game and
+  one for everything else that needs the room (next paragraph). A lane runs its calls one at a time, in the order they arrived, on a
+  virtual thread. A hanging game therefore delays only itself.
+- What may wait in a lane is bounded: 16 actions, 64 resyncs, 2 starts, 64 room commands. More are refused at once, with the errors in
   [`room-websocket.md`](../api-design/room-websocket.md) *Error codes*, and never reach the game.
 - The bound is per session, not per instance: hanging games could use up a shared one.
 
-A start holds its room's lock, so other commands and chat **in that room** still wait up to two seconds for it on a socket thread
-(`IMP-M22-10`).
+A start holds its room's lock for as long as the game takes, so everything else in that room has to wait. It waits in the room's own
+lane (`RoomLane`), not on a socket thread:
+
+- Room commands, chat messages, and sockets joining or leaving the room share that lane, so they keep their order. A `START_GAME`
+  takes its turn there too, and is then handed to the start lane, so commands sent after it are refused and not held.
+- A command that waited more than two seconds for its turn, or finds 64 waiting, is refused with `ROOM_UNAVAILABLE_RETRY`. One whose
+  turn came in time waits up to two more seconds for the lock, so a player has an answer after about four at most.
+- A socket that joined or left is never refused, because nobody could be told to try again. The connection limits bound how many
+  there are.
 
 Host selection still prefers a host that reports the game version (`game-host-internals.md` §11), but it gains nothing here, since
 a blank sandbox fits every game. The guest boot limits, the context budget and the warm-up of that document do not apply.
@@ -252,7 +260,6 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 
 | Question | Item |
 |---|---|
-| Commands and chat in a room whose start hangs wait on the platform's socket threads | `IMP-M22-10` |
 | Kubernetes | `IMP-M22-07` |
 | Separate machines, simultaneous attacks | `IMP-M22-05` |
 | gVisor's own signals | `IMP-M22-06` |

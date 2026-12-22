@@ -35,10 +35,10 @@ Three topologies were evaluated:
 **Why A.** Unary request → unary response maps 1:1 onto the game handler's
 synchronous, atomic contract (one input in, one complete ordered effect list out;
 game-contracts.md FR-RESP-001a/004). Dispatch is "read `sessionId → host` from Redis,
-dial that pod, call, deliver, dequeue" — nothing requires *this* replica to have done
+dial that pod, call, deliver" — nothing requires *this* replica to have done
 the previous step, so statelessness holds exactly as FR-ORCH-002 demands. Failure
-handling is conventional gRPC: a dead host surfaces as `UNAVAILABLE`, the action stays
-in the Redis queue (FR-ROUTE-003), any replica reassigns and re-dispatches.
+handling is conventional gRPC: a dead host surfaces as `UNAVAILABLE`, the session is
+reassigned, and the state is waiting in Redis for its next input.
 
 **Why B was rejected.** A single stream terminates at one Orchestration replica, which
 then "owns" the only live channel to that Game Host. That ownership *is* session
@@ -142,7 +142,7 @@ channel as disposable on `UNAVAILABLE`.
 ## Processing semantics
 
 - **Sequential per session, concurrent across sessions.** Ordering is enforced by the
-  Orchestration Service's Redis-backed per-session queue (FR-ROUTE-002, FR-PROC-001),
+  Orchestration Service, on the instance that owns the room (FR-ROUTE-002, FR-PROC-001),
   not by the transport. The next input is dispatched only after the prior
   `ProcessResult` is received.
 - **State never crosses this wire.** The Game Host holds game state in local memory and
@@ -161,9 +161,9 @@ channel as disposable on `UNAVAILABLE`.
 
 ### Idempotency and exactly-once delivery
 
-Each `ProcessInputRequest` carries a monotonic per-session `sequence`. Because a replica
-can die *after* dialing but *before* dequeuing (FR-ROUTE-003), an input may be
-re-dispatched. Rules:
+Each `ProcessInputRequest` carries a monotonic per-session `sequence`. An action is sent at most
+once (FR-ROUTE-003), but a `player_left` is re-dispatched from its outbox until the Game Host has
+answered. Rules:
 
 - The Game Host applies each `sequence` **at most once**. It retains the last processed
   `(sequence → effects)` per session.
@@ -200,7 +200,7 @@ rather than inline, so it is at-least-once.
 
 The per-`sequence` replay rules above make a redelivery harmless **only if it carries the same
 `sequence`** — which does not happen by default, because a sequence is normally allocated at
-enqueue, so a re-drained outbox row would arrive under a fresh one and be applied a second time.
+dispatch, so a re-drained outbox row would arrive under a fresh one and be applied a second time.
 The outbox therefore allocates the sequence once, persists it on the row before the first dispatch,
 and reuses it on every retry ([`../platform/data-model.md`](../platform/data-model.md) §4.2). The
 exactly-once property above covers re-dispatch of an *already allocated* sequence, which is a
@@ -230,8 +230,8 @@ dispatch path that does not advance the session:
 
 | Property | `ProcessInput` | `Resync` |
 |---|---|---|
-| Allocates a `sequence` | Yes (Redis `INCR` at enqueue) | **No** |
-| Enters the per-session queue | Yes | **No** |
+| Allocates a `sequence` | Yes (Redis `INCR` at dispatch) | **No** |
+| Waits in the session's lane for inputs | Actions do | **No**, it has a lane of its own |
 | Writes the session record | Yes, atomically, on `OK` | **No** |
 | Advances `lastAppliedSequence` | Yes | **No** |
 | Advances the delivery watermark | Yes | **No** |
@@ -260,7 +260,7 @@ Two tiers, kept strictly separate:
 
 | Code | Meaning | Orchestration action |
 |------|---------|----------------------|
-| `UNAVAILABLE` | Host unreachable / crashed | Reassign session to another host, re-dispatch from queue (FR-ORCH-005, FR-FAIL-002) |
+| `UNAVAILABLE` | Host unreachable / crashed | Reassign session to another host (FR-ORCH-005, FR-FAIL-002). An action is not sent again; its player gets `ACTION_REJECTED` with kind `UNAVAILABLE`. A `player_left` is retried from its outbox |
 | `DEADLINE_EXCEEDED` | Call exceeded the deadline (set to the game timeout + overhead) | Treat as a processing failure; apply retry-limit semantics |
 | `RESOURCE_EXHAUSTED` | Message exceeded the configured size ceiling | Fail the session (oversized effect/state) |
 | `NOT_FOUND` | Session unknown and no Redis state. **Scoped to `ProcessInput` and `Resync` only** — `TerminateSession` returns `OK` for an unknown session (idempotency, above), so a retried teardown is never read as a hard failure | Permanently fail the session |
@@ -307,11 +307,12 @@ consecutive). One bad action in a two-hour game must not accumulate toward a lim
 unrelated ones an hour later. It is held in `failcount:{sessionId}` in Redis, which is why that key
 is deleted by `terminateAndCleanup`.
 
-**Re-dispatch is the *other* path, and it also counts.** FR-FAIL-003's "across container restarts or
-re-dispatches" refers to `UNAVAILABLE` and crash recovery (FR-FAIL-002/004), where the input *is*
-re-dispatched from the Redis queue because the failure was infrastructural. Those attempts count
-toward the same limit, so a session that cannot survive being resumed also terminates — but by a
-different route, and one that a retry can legitimately fix.
+**Infrastructure failures also count.** `UNAVAILABLE` and crash recovery (FR-FAIL-002/004) reassign the
+session and count toward the same limit, so a session that cannot survive being resumed also terminates.
+The action itself is dropped like any other failed one (FR-ROUTE-003), with one difference: the host may
+have applied it and died before answering. The player is told `UNAVAILABLE`, and the state shows which
+it was: in the effects of the next input, or in a resync. Only a `player_left` is dispatched again, with
+its stored sequence, and there a retry can legitimately succeed.
 
 ### `GameOutcome` validation
 

@@ -26,8 +26,8 @@ invokes it, persists state, and how effects are delivered — is designed in
 
 - **Topology:** dual service with unary dispatch. Game Host serves the dispatch RPCs (Orchestration is client, dialing the pod from the Redis routing table); Orchestration serves the registry RPCs (Game Host is client, dialing a stable ClusterIP). Chosen over a single Game-Host-initiated bidi stream, which would pin sessions to one Orchestration replica and break statelessness (FR-ORCH-002/006/007).
 - **Channel of record is Redis, not the connection** — gRPC connections are disposable; any Orchestration replica can route any input.
-- **Unary, atomic responses** — one input in, one ordered effect list out, matching the synchronous game handler; per-session ordering enforced by the Redis queue, not the transport.
-- **Per-session `sequence` numbers** give idempotent re-dispatch (at-most-once application) plus a Redis delivery watermark for exactly-once delivery.
+- **Unary, atomic responses** — one input in, one ordered effect list out, matching the synchronous game handler; per-session ordering enforced by the platform instance that owns the room, not the transport.
+- **Per-session `sequence` numbers** make a repeated dispatch harmless (at-most-once application), plus a Redis delivery watermark for exactly-once delivery.
 - **`Resync` is the one read-only RPC** — it composes a single viewer's current view of the game and mutates nothing: no sequence, no queue entry, no state write, no watermark advance. It is how an attaching client (game start, reconnect, late join) catches up, and it exists because the platform is forbidden to read game state and so cannot compose a per-viewer snapshot itself.
 - **Two-tier error model** — transport failures via gRPC status codes (reroutable); game-code failures in-band via `ProcessStatus.FAILED` + typed `GameFailure` (retry-limited).
 - **Game state never crosses this wire**; all game-defined payloads are opaque `bytes`.

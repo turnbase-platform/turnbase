@@ -1,6 +1,7 @@
 # ADR-0009: Grace deadlines are persisted absolute timestamps, fired by a sweep
 
 - **Status:** Accepted
+- **Amended:** 2026-12-22 by the owner. There is no stored session queue, and a sequence is normally allocated at dispatch, not at enqueue. The outbox decided here stays ([`platform-architecture.md`](../requirements/platform-architecture.md) FR-ROUTE-003)
 - **Date:** 2026-08-09
 - **Deciders:** Project owner
 - **Source:** GRMP lesson F3 — grace-period timers have no specified home or restart durability

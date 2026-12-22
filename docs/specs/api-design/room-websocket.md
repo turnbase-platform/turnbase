@@ -768,7 +768,7 @@ errors use the envelope above, and REST errors use [error-handling.md](error-han
 | `AI_NOT_SUPPORTED` | `ADD_AI_PLAYER` when the game does not support AI players |
 | `KICKED` | Unicast notification to a player removed by the host (no `correlationId`) |
 | `SLOT_RELEASED` | A reconnection attempt lost the race to its own grace expiry — the reservation was resolved before the client returned (reconnection-flow.md FR-EXPIRY-005). The client falls into the late-join path (FR-REJOIN-007); this is an ordinary outcome of returning as the window closes, not a fault |
-| `ROOM_UNAVAILABLE_RETRY` | `SUBSCRIBE` to a room this pod does not own — ownership changed between the REST join and the subscription (see below). Carries `retryAfterMs`; the client backs off and re-runs the join flow. Also returned by the REST join/rejoin call, where it is an HTTP error rather than a frame; and to a `START_GAME` while the room is already starting its game |
+| `ROOM_UNAVAILABLE_RETRY` | `SUBSCRIBE` to a room this pod does not own — ownership changed between the REST join and the subscription (see below). Carries `retryAfterMs`; the client backs off and re-runs the join flow. Also returned by the REST join/rejoin call, where it is an HTTP error rather than a frame; to a `START_GAME` while the room is already starting its game; and to any room command or chat message the room was too busy to get to in time, in which case nothing was done and it may be sent again |
 | `UNKNOWN_COMMAND` | Unrecognised `type` in command envelope |
 | `UNKNOWN_PARAMETER` | `CHANGE_PARAMETERS` with a key not declared in the game's manifest |
 | `PARAMETER_TYPE_MISMATCH` | `CHANGE_PARAMETERS` value does not match the manifest's declared type |

@@ -1,6 +1,7 @@
 # ADR-0010: Session teardown is a durable to-do, not an ordering
 
 - **Status:** Accepted
+- **Amended:** 2026-12-22 by the owner. The `queue:` key named below does not exist and is not part of the teardown ([`platform-architecture.md`](../requirements/platform-architecture.md) FR-ROUTE-003)
 - **Date:** 2026-08-09
 - **Deciders:** Project owner
 - **Source:** GRMP lesson F2 — room closure mid-game does not spec game-session teardown or ordering

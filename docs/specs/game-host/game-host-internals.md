@@ -78,7 +78,7 @@ Player  │  ┌─────────────────────�
 Gateway │  │ (FR-DELIVER)              │◄─┼─────────┼── (Value handle) │  guest bridge jar        │
         │  └───────────────────────────┘  │  (mTLS) │                  │  + game JAR              │
         │  ┌───────────────────────────┐  │         │                  │  ├─ session A instance   │
-        │  │ per-session queue +       │──┼─────────┼──►               │  └─ session B instance   │
+        │  │ per-session lanes +       │──┼─────────┼──►               │  └─ session B instance   │
         │  │ sequence + routing (Redis)│  │         │   host shim ──► Espresso Context: catan@2.0 │
         │  └───────────────────────────┘  │         │                                             │
         │  ┌───────────────────────────┐  │  gRPC   │  GameHostRegistryService (client)          │
@@ -88,7 +88,7 @@ Gateway │  │ (FR-DELIVER)              │◄─┼────────�
         └───────────────┬─────────────────┘                 │ artifact fetch        │ state persist
                         │                                    ▼                       ▼
                         └──────────────── Redis ◄──── Artifact Store           Redis (session record)
-                     (routing, queue, sequence,     (local FS / MinIO / S3)
+                     (routing, sequence,            (local FS / MinIO / S3)
                       watermark, session record,
                       liveness lease)
 ```
@@ -627,7 +627,7 @@ context-scoped and would reach sibling sessions sharing the context (§12).
 **What the host remembers afterwards.** The host's per-session structures (the session→context binding, the lock, the guest instance) are released at terminate, or when the in-flight handler releases the lock. The one thing kept is the set of terminated session ids, which rejects a late input and discards an in-flight result. It expires after **5 minutes** and holds at most **10,000** ids, oldest first (3 retries × 35 s dispatch deadline = 105 s is the longest a late input can arrive). Without that bound the set, and the guest instances nobody disposed, grew for the life of the process (load-test finding 16).
 
 **Key cleanup.** `TerminateSession` deletes `session:{id}`. The Orchestration-owned
-keys for that session — `routing:`, `queue:`, `seq:`, `delivered:`, `failcount:` — are
+keys for that session — `routing:`, `seq:`, `delivered:`, `failcount:` — are
 deleted by the caller as part of the same teardown routine. Historically only the
 retry-limit path (§9.4) did this, which left the full key family behind on exactly the
 path room closure uses; the reconciliation sweep
@@ -635,15 +635,15 @@ path room closure uses; the reconciliation sweep
 
 ### 9.2 Sequence allocation & exactly-once delivery (Orchestration side)
 
-- **Allocation.** On enqueue, the Orchestration Service assigns a **monotonic
-  per-session `sequence`** via a Redis counter (`INCR seq:{sessionId}`), and appends
-  the input to the per-session FIFO queue (`queue:{sessionId}`, FR-ROUTE-001).
-  `player_joined`/`player_left` are enqueued in the same queue, preserving total
-  order (FR-ROUTE-004).
-- **Sequential dispatch (FR-ROUTE-002).** A per-session dispatcher pops the head,
-  dials the routed Game Host pod (from `routing:{sessionId}`), and awaits
-  `ProcessResult`. The **next** input is dispatched only after the prior result is
-  received. The input stays in the queue until an `OK`/terminal result (FR-ROUTE-003).
+- **Order (FR-ROUTE-001/002).** Actions wait in the session's lane, in the memory of the instance
+  that owns the room, and run one at a time ([`game-sandbox.md`](game-sandbox.md) §6). The **next**
+  is dispatched only after the prior result is received.
+- **Allocation.** When an action's turn comes, the Orchestration Service assigns a **monotonic
+  per-session `sequence`** via a Redis counter (`INCR seq:{sessionId}`) and dials the routed Game
+  Host pod (from `routing:{sessionId}`). A `player_left` comes from its database outbox and takes its
+  sequence from the same counter; that it can be overtaken by an action is a defect (`IMP-M22-11`).
+- **Loss (FR-ROUTE-003).** An action is sent at most once and is not stored. A `player_left` stays in
+  its outbox until the Game Host has answered.
 - **Delivery watermark (exactly-once delivery).** Orchestration keeps
   `delivered:{sessionId}` = highest `sequence` delivered to clients. On receiving
   `ProcessResult(seq, OK, effects)`:
@@ -652,39 +652,35 @@ path room closure uses; the reconciliation sweep
     sent). Combined with the Game Host's at-most-once *application*, this yields
     **exactly-once application + at-least-once delivery**, with final client-side
     dedup keyed by `sequence` in the WS layer (GAME-B1).
-- After delivery, dequeue the head and advance the dispatcher.
 
 ### 9.3 Crash recovery
 
 **Game Host crash (FR-FAIL-002, NFR-REL-002 < 30 s):** the liveness lease (§11)
 expires, nothing happens until a session next needs its host. The first input whose routed host
 is unreachable (or gone from the registry) makes Orchestration quarantine that host for the lease TTL,
-select a new one, rewrite `routing:{sessionId}` and **re-dispatch the head-of-queue input**
-(`GameInputService.reassign`; lazy, `OQ-5`). The
+select a new one, and rewrite `routing:{sessionId}` (`GameInputService.reassign`; lazy, `OQ-5`). The session
+continues there with its next input. The
 new host has no local state → loads `session:{id}` from Redis (§9.1 step 2), calls
 `GameBridgeClient.restoreSession(sessionId, record.entryPointFqcn)` (§3.3) to recreate
 the guest instance without re-running `onInit`, sets the state, and proceeds. Because
 the instance is stateless and the record *is* the state, **no history replay is
 needed**.
 
-**The in-flight action** (being processed at crash) is still in the queue (never
-dequeued without `OK`). If the dead host had actually applied it (advanced
-`lastAppliedSequence`, atomic §8.1) but died before returning, the re-dispatch hits
-§9.1 step 1 → **replay**, so the action is not double-applied (GAME-B2 closed). If it
-had not applied it, the new host applies it fresh. Either way: exactly-once.
+**The in-flight action** (being processed at crash) is not re-dispatched (FR-ROUTE-003); its player
+gets `ACTION_REJECTED` with kind `UNAVAILABLE`. If the dead host had applied it (advanced
+`lastAppliedSequence`, atomic §8.1) but died before returning, its result is in the state although its
+effects were never delivered: players see it with the next input's effects or a resync. If it had not,
+the player repeats the action. Applied twice is impossible either way.
 
 *Reassignment is lazy, on the next input, not at lease expiry: decided by measurement in §18 `OQ-5`.*
 
 **Platform pod crash (the other direction).** When the Platform Monolith pod that owns
 a room dies, the Game Host is unaffected: the session record is intact, and no guest
 state is lost. The room is adopted by another pod under the ownership claim of
-[ADR-0008](../../decisions/0008-room-ownership-lifecycle.md), and the adopting pod
-re-creates the session dispatcher and re-dispatches the head of `queue:{sessionId}`.
-Exactly-once survives this **with no Game Host change**: replay by `sequence` (§9.1
-step 1), the `delivered:{sessionId}` watermark (§9.2) and client-side `asOfSequence`
-dedup already compose to give it. While a room is ownerless nothing dispatches its
-queue — acceptable, because by the invariant in ADR-0008 no client is attached to
-observe the pause.
+[ADR-0008](../../decisions/0008-room-ownership-lifecycle.md), and play continues from the stored
+state. Actions that waited on the dead pod or were in flight are lost, by decision (FR-ROUTE-003):
+clients reconnect, resync, and the player repeats the action if the state does not show it. A pending
+`player_left` is in the database, and the adopting pod's sweep delivers it.
 
 **Context crash / OOM (FR-FAIL-007, NFR-REL-001):** a context crash affects only its
 own sessions; other contexts continue. Affected sessions' records remain in Redis and
@@ -696,7 +692,7 @@ are reassigned to a fresh context (same or new host). Surfaced as
 down beyond a configurable window (default 60 s), affected sessions are failed
 gracefully (§9.4). *Note:* the per-call gRPC deadline (game timeout + overhead) is
 shorter than 60 s, so a sustained outage surfaces first as `DEADLINE_EXCEEDED`
-re-dispatches; the 60 s window bounds how long the host keeps trying before it
+failures; the 60 s window bounds how long the host keeps trying before it
 abandons the sessions. (Interplay documented; not a correctness hole.)
 
 ### 9.4 Failure counting & permanent failure (FR-FAIL-001/003/005)
@@ -705,7 +701,7 @@ Orchestration keeps a **per-session consecutive-failure counter**, incremented o
 any processing failure (transport `DEADLINE_EXCEEDED`/`RESOURCE_EXHAUSTED`, or
 in-band `PROCESS_STATUS_FAILED`), **reset on any `OK`**. On the **3rd consecutive
 failure** it calls `TerminateSession(RETRY_LIMIT)`, cleans up
-`session:{id}`/`queue:{id}`/counters, notifies the Room Service (room → Lobby), and
+`session:{id}`/counters, notifies the Room Service (room → Lobby), and
 pushes a failure notification to all participants via the WS Gateway. `UNAVAILABLE`
 (host down) triggers **reassignment first** (§9.3) and only counts toward the limit
 if reassignment cannot make progress.
@@ -875,8 +871,8 @@ grace, the host calls `Context.close(true)` → the context is destroyed →
 > **context-scoped**, not per-invocation. If two sessions in one context run
 > concurrently and one times out, the interrupt may also abort the sibling
 > invocation. The sibling surfaces as a retryable failure with its **state
-> uncommitted** (§9.1 commits only on OK), so it is simply re-dispatched from the
-> queue with no data loss. Acceptable because timeouts are rare bugs in trusted
+> uncommitted** (§9.1 commits only on OK), so only that one
+> action is lost and its player is told. Acceptable because timeouts are rare bugs in trusted
 > code; a per-session-isolated interrupt (e.g. context-per-session, or serialized
 > per-context invocation) is a documented alternative for higher concurrency (OQ-2).
 
@@ -906,7 +902,6 @@ by reassignment. This is the two-tier model of the protocol doc, realized.
 |-----|------|----------------|----------------|
 | `session:{sessionId}` | hash/json | Game Host | the atomic session record (§8.1). Deleted on terminate. **TTL 24h, refreshed on every write.** |
 | `routing:{sessionId}` | string | Orchestration | `instanceId` currently holding the session. Cleared on host failure. **TTL 24h, refreshed on every write.** |
-| `queue:{sessionId}` | list | Orchestration | pending inputs in arrival order (FR-ROUTE-001). **TTL 24h, refreshed on every write.** |
 | `gamekey:{sessionId}` | string | Orchestration | the session's `ContextKey`, formatted `{gameId}:{gameVersion}` like the members of `contexts:{instanceId}`. Written with `routing:` at session creation; it is what lets Orchestration re-run host selection (§11) to reassign the session when its host is `UNAVAILABLE` (FR-ORCH-005), because `routing:` holds only an `instanceId`. Deleted with the rest of the family. **TTL 24h, refreshed on every write.** |
 | `roster:{sessionId}` | hash | Orchestration | the players the session **started** with, `userId → teamId`, written with `gamekey:` at session creation. The room's own participant rows lose a player who leaves, so the roster read at `game_over` for history and statistics (`flows/06` §B–C) must not come from them — a forfeit's outcome names the leaver. Deleted with the rest of the family. **TTL 24h, refreshed on every write.** |
 | `seq:{sessionId}` | counter | Orchestration | monotonic `sequence` allocator (§9.2). **TTL 24h, refreshed on every write.** |
@@ -926,9 +921,9 @@ explicitly (§9.1). The 24h expiry exists so that any leak class, including one 
 escapes the durable re-drive, cannot grow Redis without bound. It is deliberately far
 longer than any real session, so a live game can never be collected by it.
 
-All Orchestration state is in Redis, keeping the service stateless & horizontally
+All Orchestration state that must survive an instance is in Redis, keeping the service stateless & horizontally
 scalable (FR-ORCH-006/007, CON-011). Session-record writes are atomic (§8.1);
-delivery + dequeue + watermark advance are performed as a guarded unit so a replay
+delivery + watermark advance are performed as a guarded unit so a replay
 cannot double-deliver.
 
 ---

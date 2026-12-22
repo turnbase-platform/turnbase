@@ -269,9 +269,8 @@ explicit work:
   reads a `traceparent` STOMP header and starts a span per inbound frame. Without this every action
   in a game session collapses into the span of the *handshake*, which is the trace nobody wants: one
   span, hours long, containing everything.
-- **The Redis action queue.** An input is enqueued by one thread and dequeued by another, possibly on
-  another instance. The `traceparent` travels **in the queued payload** and the dequeuing side starts
-  a child span from it. This is the boundary FR-TRACE-002 names by exception — "there is no Redis
+- **The action queue.** An input is queued by one thread and dispatched by another, on the same
+  instance (`GameCallLanes`). The queued call carries the caller's trace context and correlation IDs. This is the boundary FR-TRACE-002 names by exception — "there is no Redis
   pub/sub to propagate through" — and the queue is the thing that remains.
 
 ### Sampling is head-based at 10%, and FR-TRACE-004 is only partly met

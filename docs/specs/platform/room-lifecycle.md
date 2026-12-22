@@ -156,9 +156,9 @@ Run by whichever instance receives result `2`:
    a grace period at `now() + graceSeconds` — using `COALESCE`, so a reservation already running is
    **never** reset. A player 45 seconds into their window does not get a fresh 60.
 5. Zero those participants' `connection_count`: their connections died with the previous owner.
-6. If the room is `IN_PROGRESS`, re-create the session dispatcher and re-dispatch the head of
-   `queue:{sessionId}`. This is safe with no Game Host change — replay by `sequence` and the delivery
-   watermark already make it exactly-once.
+6. If the room is `IN_PROGRESS`, nothing has to be done for its session: the state is in the Game
+   Host's record. Actions that waited on the previous owner are lost, by decision
+   (`platform-architecture.md` FR-ROUTE-003); a pending `player_left` is in the outbox (§5).
 7. Start the migration window (FR-HDISC-004) by setting
    `room.migration_window_expires_at = now() + 20s`. It is **persisted, not an in-JVM timer**, for the
    same reason grace deadlines are (ADR-0009): the instance holding it can die, and a window that
@@ -224,9 +224,9 @@ it would move the healthy owner's expected version out from under it and evict t
 unrelated room, dropping every client attached to it. Only the owning instance performs
 version-bumping mutations.
 
-**Scope, stated precisely: the fence covers the `room` row.** It does not cover Redis counters, the
-session queue, gRPC calls, or STOMP publishes. Therefore one ordering rule governs everything else:
-**every externally visible side effect — STOMP publish, gRPC to the Game Host, session-queue enqueue,
+**Scope, stated precisely: the fence covers the `room` row.** It does not cover Redis counters,
+gRPC calls, or STOMP publishes. Therefore one ordering rule governs everything else:
+**every externally visible side effect — STOMP publish, gRPC to the Game Host,
 `seq:` allocation — is issued only after the fenced commit returns success.** Without this a stale
 owner could allocate a fresh valid `sequence` (which neither replay nor the delivery watermark
 dedups, since both defend against a repeated sequence rather than two producers) or send a
@@ -335,10 +335,12 @@ leave implicit.
 Two consequences of holding a lock across a commit, both requiring bounds rather than hope:
 
 - A stalled database now blocks **every** operation on that room, including `REQUEST_ROOM_STATE` and
-  REST joins, and piles inbound STOMP threads behind it — an instance-wide exhaustion path rather
-  than a room-local slowdown. Set a statement timeout and a lock-acquisition timeout; on expiry, fail
+  REST joins. STOMP commands wait in the room's own lane and not on the inbound threads
+  ([`game-sandbox.md`](../game-host/game-sandbox.md) §6), so for them it stays a room-local slowdown;
+  a REST request waits on its own thread. Set a statement timeout and a lock-acquisition timeout; on expiry, fail
   the command and publish nothing, but **do not** self-evict: a timeout is not proof of lost
-  ownership.
+  ownership. A socket that opened or closed is the exception to the short timeout: nobody sends that event again,
+  so it waits in the lane for as long as the lock is held.
 - A failed CAS leaves the in-memory room state dirty, since step 3 mutated it before committing. This
   is why self-eviction (§1.5 layer 3) drops in-memory state rather than attempting to repair it. If
   the commit succeeded but its response was lost, do not publish — the client repairs from the
@@ -592,7 +594,7 @@ detachSession(roomId, sessionId, reason, nextState):
 ```
 terminateAndCleanup(sessionId, reason):
   a. TerminateSession(sessionId, reason), deadline 2s
-  b. on OK:  delete session:/routing:/gamekey:/roster:/queue:/seq:/delivered:/failcount:{sessionId}
+  b. on OK:  delete session:/routing:/gamekey:/roster:/seq:/delivered:/failcount:{sessionId}
              DELETE FROM session_teardown WHERE session_id = :sessionId
   c. on any error: log WARN, record attempts++ / last_error / next_attempt_at on the
      session_teardown row, and leave it for the sweep. Never throw to the caller.
@@ -692,6 +694,10 @@ The tick runs four duties, **in this order**:
    cleanup work from a non-owning instance, and without it a deleted host's room keeps a
    `host_user_id` naming a released participant, which is the dangling reference `data-model.md` §1
    makes the column nullable to avoid.
+   **The closure is also evaluated on its own**, for every room this instance owns that is In Progress
+   and whose players have all left. The announcement commits before the closing, so an instance that
+   stops in between, or a room lock that times out, would otherwise leave a game nobody plays and no
+   tail to lead back to it. A player in grace counts as present.
 3. **Elapsed migration windows** — `migration_window_expires_at <= now()` on a room this instance
    owns. Clear the column, and if the host is disconnected or released while another human is
    connected, perform the FR-HDISC-001 transfer now. **Without this duty FR-HDISC-004 has no

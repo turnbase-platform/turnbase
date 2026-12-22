@@ -909,7 +909,7 @@ the 35 s dispatch deadline and the 10 s lease TTL, starts them again, and assert
 | Room | Before the stop | After the start |
 |---|---|---|
 | `G` | in progress, two moves played, both players connected | adopted at a higher epoch; the session record is intact (same board, `onInit` not re-run); nobody released; both players return, the game resumes and finishes |
-| `A` | in progress, both players connected | nobody returns: closed `GRACE_EXPIRED_NO_HUMAN` once grace, counted from adoption, elapses; `session:`/`queue:` keys torn down; `room:A:pod` deleted |
+| `A` | in progress, both players connected | nobody returns: closed `GRACE_EXPIRED_NO_HUMAN` once grace, counted from adoption, elapses; `session:`/`routing:` keys torn down; `room:A:pod` deleted |
 | `L` | lobby, host connected | still `LOBBY`, not closed `GRACE_EXPIRED_NO_HUMAN` even after the host's grace elapsed (FR-DC-007) |
 
 It also asserts that exactly one liveness lease exists afterwards, a new incarnation, that `room:G:pod` names it,

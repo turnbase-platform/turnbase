@@ -180,7 +180,7 @@ connection cap also have their own switch (see *Configuration and environments*)
 | Bucket | Frames it covers | Sustained | Burst | Why this number |
 |---|---|---|---|---|
 | `snapshot` | `REQUEST_GAME_SYNC` (`/app/game.*.sync`), `REQUEST_ROOM_STATE` (`/app/room.*.member`) | **1 per 3 s** | 2 | The most expensive frame a client can send. `REQUEST_GAME_SYNC` **re-enters the guest VM** (`onResync`) under the session's single-flight lock; `REQUEST_ROOM_STATE` takes the room lock and serializes a full snapshot. Legitimate use is *once per attach or reconnect*. |
-| `action` | `/app/game.*.action` | 5 / s | 10 | Each action is a Redis enqueue plus a guest-VM invocation. Generous enough for click-heavy games, bounded enough that one player cannot monopolise a session's serial executor. |
+| `action` | `/app/game.*.action` | 5 / s | 10 | Each action is a few Redis calls plus a call into the game. Generous enough for click-heavy games, bounded enough that one player cannot monopolise a session's serial executor. |
 | `chat` | `/app/room.*.chat` | 1 / s | 5 | Human typing speed. The burst covers pasting a few lines. Chat is **not persisted** (`in-room-chat.md` FR-MSG-005), so a flood leaves no audit trail — bounding it at the source is the only control there is. |
 | `command` | `/app/room.*.member`, `/app/room.*.host` | 2 / s | 10 | Room-lock mutations at human UI pace (readiness toggles, team drags). |
 | `subscribe` | any `SUBSCRIBE` frame | 1 / s | 20 | Each subscription runs an authorization check. A client subscribes to ~6 destinations on attach; the burst absorbs that and a reconnect storm. |

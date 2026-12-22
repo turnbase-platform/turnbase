@@ -111,7 +111,7 @@ whole reason the table exists. A crash between committing the release and callin
 otherwise lose the notification permanently, and the game would stall waiting for a player the
 platform has already removed.
 
-**Step 5 allocates the sequence once and persists it.** A re-drained row enqueued under a *new*
+**Step 5 allocates the sequence once and persists it.** A re-drained row sent under a *new*
 sequence would look like a second distinct input, `player_left` would be applied twice, and the
 replay path would never engage.
 
