@@ -812,9 +812,10 @@ and readiness off) `room.RoomDrain` refuses every claim of a room the instance d
 owned room takes the room lock (an in-flight mutation finishes), sends `RECONNECT_REQUIRED` to its sockets
 (tagged instance-initiated, so no disconnect is processed) and releases it, and last deletes the liveness key
 and stops its renewal. The next claimant takes the free branch with no lease wait and logs `adopted room`.
-`loadtest/test/scale-in-midgame.sh` checks it on the cluster. A REST call for a room that another instance owns
-answers `503 ROOM_UNAVAILABLE_RETRY` (the claim finds a live owner), so at two or more replicas a client retries
-it and the round-robin finds the owner; the k6 pairs of `scenarios/scale-in.js` do the same.
+`loadtest/test/scale-in-midgame.sh` checks it on the cluster. Reading a room answers `200` on any instance and
+names the owner. A join for a room that another instance owns answers `503 room-unavailable-retry` (the claim finds a
+live owner), so at two or more replicas a client retries it and the round-robin finds the owner; the k6 pairs of
+`scenarios/scale-in.js` do both.
 
 | Property | Default | Env |
 |---|---|---|

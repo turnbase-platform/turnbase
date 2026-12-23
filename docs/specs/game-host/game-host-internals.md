@@ -517,10 +517,13 @@ path room closure uses; the reconciliation sweep
 ### 9.3 Crash recovery
 
 **Game Host crash (FR-FAIL-002, NFR-REL-002 < 30 s):** the liveness lease (§11)
-expires, nothing happens until a session next needs its host. The first input whose routed host
+expires, nothing happens until a session next needs its host. The first input **or sync** whose routed host
 is unreachable (or gone from the registry) makes Orchestration quarantine that host for the lease TTL,
-select a new one, and rewrite `routing:{sessionId}` (`GameInputService.reassign`; lazy, `OQ-5`). The session
-continues there with its next input. The
+select a new one, and rewrite `routing:{sessionId}` (`SessionRouting.moveOff`; lazy, `OQ-5`). Inputs and syncs run
+in separate lanes, so both can find the host gone at once: the key is rewritten only while it still names the lost
+host. A sync changes nothing and is asked again on the new host at once; the session continues there with its next
+input. A sync has to do this too, because after a crash the clients resync first, and they send no input before
+they have a state to act on. The
 new host has no local state → loads `session:{id}` from Redis (§9.1 step 2), calls
 `GameBridgeClient.restoreSession(sessionId, record.entryPointFqcn)` (§3.3) to recreate
 the guest instance without re-running `onInit`, sets the state, and proceeds. Because
@@ -533,7 +536,7 @@ gets `ACTION_REJECTED` with kind `UNAVAILABLE`. If the dead host had applied it 
 effects were never delivered: players see it with the next input's effects or a resync. If it had not,
 the player repeats the action. Applied twice is impossible either way.
 
-*Reassignment is lazy, on the next input, not at lease expiry: decided by measurement in §18 `OQ-5`.*
+*Reassignment is lazy, on the next input or sync, not at lease expiry: decided by measurement in §18 `OQ-5`.*
 
 **Platform pod crash (the other direction).** When the Platform Monolith pod that owns
 a room dies, the Game Host is unaffected: the session record is intact, and no guest
@@ -563,8 +566,10 @@ in-band `PROCESS_STATUS_FAILED`), **reset on any `OK`**. On the **3rd consecutiv
 failure** it calls `TerminateSession(RETRY_LIMIT)`, cleans up
 `session:{id}`/counters, notifies the Room Service (room → Lobby), and
 pushes a failure notification to all participants via the WS Gateway. `UNAVAILABLE`
-(host down) triggers **reassignment first** (§9.3) and only counts toward the limit
-if reassignment cannot make progress.
+(host down) triggers **reassignment** (§9.3) and counts **once per lost host**
+(`hostlost:{sessionId}:{instanceId}`, §13): more calls that find the same host gone, or no
+other host to move to, do not count. An outage is not a fault of the game, but a session that
+takes down each host it is moved to still reaches the limit.
 
 ---
 
@@ -711,6 +716,7 @@ by reassignment. This is the two-tier model of the protocol doc, realized.
 | `seq:{sessionId}` | counter | Orchestration | monotonic `sequence` allocator (§9.2). **TTL 24h, refreshed on every write.** |
 | `delivered:{sessionId}` | string | Orchestration | delivery watermark (§9.2). **TTL 24h, refreshed on every write.** |
 | `failcount:{sessionId}` | counter | Orchestration | consecutive-failure counter (§9.4). **TTL 24h, refreshed on every write.** |
+| `hostlost:{sessionId}:{instanceId}` | string + TTL | Orchestration | set when a call first finds the session's host gone, so that the loss counts once (§9.4). An `instanceId` is new at every boot. TTL 10 min, not refreshed. |
 | `gamelog:{sessionId}` | list | Orchestration (effect fan-out) | the session's retained `log` effects, one JSON `{sequence, index, entry}` per element in `(sequence, index)` order (§10, FR-DELIVER-003) — what `GAME_SYNC.payload.log` replays. The only per-session effect data retained. Deleted with the rest of the family. **TTL 24h, refreshed on every write.** |
 | `hosts` | set | Orchestration | `instanceId`s that have registered and not deregistered — the enumeration point for host selection (§11). No TTL; a member whose `host:{instanceId}` has expired is `SREM`ed when next read. |
 | `host:{instanceId}` | hash | Orchestration (in `Register`, `Heartbeat`, `Deregister`) | the instance's registry entry: `address` (the dialable `RegisterRequest.address`, which every replica dials — `orchestration-gamehost-protocol.md` *Addressing the Game Host pods*), `runtimeTypes` (comma-separated), `activeSessions`, `activeContexts`, `memoryUsedPercent` (the latest heartbeat's load signals) and `draining` (`true`/`false`). **TTL 24h, refreshed on every write.** Liveness is *not* read from this key — that is `hostlease`. |
@@ -824,4 +830,5 @@ All tunable via env/config, never hard-coded:
   well inside NFR-REL-002, so the tie rule chose lazy, the code that exists; eager's sweep and switch were
   removed. Evidence: [`docs/reviews/2026-10-29-m18-reassignment`](../../reviews/2026-10-29-m18-reassignment/INDEX.md).
   The suite found one defect common to both and fixed it: two kills within one lease TTL could re-select the
-  first dead host, so `reassign` now quarantines the failed host for the lease TTL.
+  first dead host, so the failed host is now quarantined for the lease TTL. Since `IMP-M22-14` a sync
+  triggers the move as well, still lazily; until then a session whose players all resynced stayed on the dead host.

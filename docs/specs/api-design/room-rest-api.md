@@ -82,6 +82,11 @@ The client passes it to the ingress on the WebSocket handshake. If the named ins
 the ready endpoint set the ingress load-balances normally and the receiving instance resolves
 ownership itself — the hint being wrong is an ordinary outcome, not an error.
 
+**A read does not need to run on the owner.** `GET /api/rooms/{roomId}` and `GET /api/rooms?inviteCode=` answer
+`200` on any instance, from the database, and name the live owner in the header. Only when the room has no live
+owner does the instance that got the call claim it and name itself. A join runs on the owner and answers
+`503` elsewhere (§7); a create owns the room it makes, and a leave commits anywhere (§6).
+
 ---
 
 ## 2. `POST /api/rooms` — create
@@ -578,8 +583,9 @@ list.
 ### The `503` retry, and why it shares a name with the STOMP code
 
 When the claim of `room-lifecycle.md` §1.2 returns result `0` — the room is owned by an instance
-whose liveness lease is still live — the handler retries internally for a few hundred milliseconds
-and then gives up:
+whose liveness lease is still live — a join retries internally for a few hundred milliseconds
+and then gives up (a read answers `200` instead and names the owner, §1). A read gives up the same way only if the
+owner stops being live while it is being looked up and the room cannot be claimed either:
 
 ```http
 503 Service Unavailable

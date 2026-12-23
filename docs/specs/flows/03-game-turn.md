@@ -161,12 +161,12 @@ every subscriber and a gap really is a gap.
 |---|---|
 | Game throws | Counts toward the retry limit (3, `FR-FAIL-003`). Exhausted → session fails gracefully (`FR-FAIL-005`), room to Lobby, `SESSION_FAILED` to clients |
 | Handler timeout (5 s) | The room's sandbox is destroyed (`game-sandbox.md` §7). Treated as a processing failure. |
-| `DEADLINE_EXCEEDED` / `UNAVAILABLE` | Transport failure — infrastructure signal, not a game fault. Reassign or retry; does **not** consume the game's retry budget |
+| `UNAVAILABLE` | The host is gone. The session moves to another one; counts toward the retry limit **once per lost host**, however many calls find it gone |
+| `DEADLINE_EXCEEDED` | The host did not answer in time. Counts toward the retry limit |
 | Redis unreachable > 60 s | Affected sessions failed gracefully |
 
-The split between *processing* failures (the game's fault, budgeted) and *transport* failures (ours,
-not budgeted) is what stops a Game Host restart from burning a healthy game's retry allowance and
-killing it.
+Counting a lost host once, and not once per call, is what stops a Game Host restart from burning a healthy
+game's retry allowance and killing it (`game-host-internals.md` §9.4).
 
 **A failed action produces no history entry.** History is written only on `game_over`
 (`game-history.md` `FR-HIST-001`/`CON-001`), and a session that fails back to Lobby produces none —

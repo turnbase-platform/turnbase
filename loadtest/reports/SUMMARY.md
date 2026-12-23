@@ -263,7 +263,7 @@ Autoscaling on: Platform and Game Host 2 to 3 replicas of 1.5 CPU, k6 on 3 cores
 ### What Phase C starts from
 
 1. The scaled ceiling is below the single-instance one (NFR-ASC-006): the Game Host's cold start and its scale-out flapping, found in `ramp-to-break` and `spike`.
-2. A Game Host SIGKILL and a graceful Platform delete each lose games (NFR-ASC-002, 007, FR-ASC-004): the sync and retry budgets of the harness and the recovery of a session whose host died.
+2. A Game Host SIGKILL and a graceful Platform delete each lose games (NFR-ASC-002, 007, FR-ASC-004): the sync and retry budgets of the harness and the recovery of a session whose host died. **Fixed 2026-12-23 by `IMP-M22-14`** and checked on a small stack; the results above are those of October and have not been measured again on the cluster. See the correction in [2026-10-31-m18-failover.md](2026-10-31-m18-failover.md) §8.
 3. Warm-up of the standby Game Host (`turnbase.gamehost.warmup-enabled` is off), and a Game Host scale-in that does not undo its scale-out inside a ramp.
 4. Not exercised: scale-in under a daily shape (`diurnal`), FR-ASC-003 under load, the Platform thread step at the end of the `sustained-high` hold, and `game-host-internals.md` §18 `OQ-6` (closed by `IMP-M20-18`: the host counts Espresso contexts and retires at twelve).
 

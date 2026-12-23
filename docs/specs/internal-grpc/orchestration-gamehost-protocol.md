@@ -314,8 +314,10 @@ consecutive). One bad action in a two-hour game must not accumulate toward a lim
 unrelated ones an hour later. It is held in `failcount:{sessionId}` in Redis, which is why that key
 is deleted by `terminateAndCleanup`.
 
-**Infrastructure failures also count.** `UNAVAILABLE` and crash recovery (FR-FAIL-002/004) reassign the
-session and count toward the same limit, so a session that cannot survive being resumed also terminates.
+**Infrastructure failures also count.** `DEADLINE_EXCEEDED` counts each time. `UNAVAILABLE` moves the session to
+another host (FR-FAIL-002) and counts **once per lost host**: further calls that find the same host gone, or no other
+host to go to, belong to the same outage and do not count. So a session that takes down every host it is resumed on
+still terminates, and one that waits for the only host to come back does not.
 The action itself is dropped like any other failed one (FR-ROUTE-003), with one difference: the host may
 have applied it and died before answering. The player is told `UNAVAILABLE`, and the state shows which
 it was: in the effects of the next input, or in a resync. Only a `player_left` is dispatched again, with

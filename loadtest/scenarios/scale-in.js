@@ -55,7 +55,14 @@ function view(f) {
   return { id: f.msg.payload.init.self.id, board: v.board.slice(), turn: v.turn };
 }
 
-// Reconnects both players, rejoins the room and game topics; retries inside the budget.
+// The instance that owns the room now, which any instance answers (room-rest-api.md §1); null while nobody can.
+async function ownerOf(player, roomId) {
+  const { res } = await player.request('GET', '/api/rooms/' + roomId, null, 'GET /api/rooms/{id}');
+  return res.status === 200 ? res.headers['X-Turnbase-Room-Instance'] || null : null;
+}
+
+// Reconnects both players to the room's owner, rejoins the room and game topics and syncs; returns the game's state.
+// Every step, the sync included, is retried inside the budget: any of them can meet an instance that is still dying.
 async function recover(pair, roomId, sid) {
   const players = [pair.host, pair.guest];
   const t0 = Date.now();
@@ -66,13 +73,17 @@ async function recover(pair, roomId, sid) {
       throw Object.assign(new Error('retry budget exceeded'), { code: 'retry_budget' });
     }
     try {
-      players.forEach((p) => { p.close(); p.ws = null; p.wsHint = null; });
+      players.forEach((p) => { p.close(); p.ws = null; });
+      const owner = await ownerOf(pair.host, roomId);
+      players.forEach((p) => { p.wsHint = owner; });
       await Promise.all(players.map((p) => p.ensureConnected()));
       await Promise.all(players.map((p) => p.ws.subscribeConfirmed('/topic/room.' + roomId, 2500)));
       players.forEach((p) => p.ws.subscribe('/topic/game.' + sid));
+      const state = await syncBoth(pair, sid);
       recoverMs.add(Date.now() - t0);
-      return;
-    } catch (_) {
+      return state;
+    } catch (e) {
+      if (__ENV.DEBUG) console.error('recovery attempt failed: ' + e.code + ' ' + e.message);
       await sleepMs(2000); // ROOM_UNAVAILABLE_RETRY's Retry-After
     }
   }
@@ -132,7 +143,7 @@ async function oneGame(pair) {
   }
   try {
     players.forEach((p) => p.ws.subscribe('/topic/game.' + sid));
-    let state = await syncBoth(pair, sid).catch(async () => { await recover(pair, roomId, sid); return syncBoth(pair, sid); });
+    let state = await syncBoth(pair, sid).catch(() => recover(pair, roomId, sid));
     while (!isOver(state.board)) {
       try {
         const mover = state.byId[state.turn];
@@ -147,8 +158,7 @@ async function oneGame(pair) {
         state.turn = f.msg.payload.next;
         ok();
       } catch (_) {
-        await recover(pair, roomId, sid);
-        state = await syncBoth(pair, sid);
+        state = await recover(pair, roomId, sid);
       }
     }
     finished.add(1);

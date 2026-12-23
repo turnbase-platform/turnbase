@@ -231,7 +231,7 @@ The frontend nginx routes `/ws` by the `instance` query parameter:
 The nginx mechanism, as built (`IMP-M18-09`): a `resolver` plus a variable `proxy_pass` and an `error_page`
 fallback to a named location. ADR-0008 rejected consistent hashing at the ingress, so **the pod
 named by the hint is the target, not a hash of the room.** The REST path stays round-robin: any instance
-can serve a REST call and returns the owner's hint. The k6 harness already builds the `/ws` URL from the hint
+can read a room and returns the owner's hint; a join runs on the owner (`room-rest-api.md` §1). The k6 harness already builds the `/ws` URL from the hint
 the same way (`IMP-M18-14` checks this and fixes it if not).
 
 ### 4.4 Replicas, per-replica size and the node budget
@@ -289,7 +289,7 @@ today. `IMP-M18-01` amends §11.
 
 `game-host-internals.md` §9.3 describes **eager** reassignment: at lease expiry, Orchestration clears
 `routing:{sessionId}` for the dead host's sessions and reassigns them. The code reassigns **lazily**: on the
-first `ProcessInput` whose routed host is unreachable (`GameInputService.reassign`).
+first `ProcessInput` whose routed host is unreachable (`SessionRouting.moveOff`, since `IMP-M22-14` also on a sync).
 
 `IMP-M18-12` implements eager reassignment behind a configuration switch beside the lazy one, runs **one
 correctness suite against both**, and decides:

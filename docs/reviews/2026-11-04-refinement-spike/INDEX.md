@@ -63,7 +63,7 @@ spike result.
 | RS-15 | 33 open questions (`OQ-*`) across the specifications besides `OQ-6`; some are years of design debt in miniature (`rate-limiting.md` OQ-002 per-pod budgets now matters at 2-3 replicas) | grep over `docs/specs` | M20 (triage: close, decide, or move to one backlog) |
 | RS-16 | `game-host-internals.md` §18 `OQ-6` — twelve Espresso contexts per JVM lifetime — bounds how long a Game Host can live; it is base stability, not load work | §18 | M20 (investigate and decide) |
 | RS-17 | Carried from Phase B: platform threads 129 → 172 at the end of the `sustained-high` hold, unexplained; `SUMMARY.md` still calls the OpenTelemetry choice "pending" though the report records it | `SUMMARY.md`, `2026-10-24-m18-otel.md` | M20 (thread growth is locally reproducible; the line is a fix-now) |
-| RS-18 | Game Host cold start and flapping (NFR-ASC-006), game loss on a Game Host SIGKILL (NFR-ASC-002/007, FR-ASC-004), standby warm-up, scale-in under a daily shape | `SUMMARY.md` *What Phase C starts from* | C |
+| RS-18 | Game Host cold start and flapping (NFR-ASC-006), game loss on a Game Host SIGKILL (NFR-ASC-002/007, FR-ASC-004; fixed by `IMP-M22-14`), standby warm-up, scale-in under a daily shape | `SUMMARY.md` *What Phase C starts from* | C |
 
 ### D. Documentation and Claude's effectiveness
 

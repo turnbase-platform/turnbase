@@ -1,12 +1,12 @@
 ## Last Session Summary
 
-**Date:** 2026-12-23 (session 306): **`IMP-M22-06` done: what each sandbox uses and why it died is in Prometheus, seen from outside the sandbox.**
+**Date:** 2026-12-23 (session 307): **`IMP-M22-14` done: no game is lost when a Game Host dies or a Platform instance stops.**
 
-- **Metrics:** memory and CPU per sandbox, and deaths with game, reason and system call. The Game Host asks the launcher over a second Unix socket; the launcher still has no network.
-- **The forbidden call has a name.** Neither gVisor's metrics nor its monitoring feed report it, only its debug log does. The launcher keeps the last 64 KB of that log in memory.
-- **Alerts:** one rules file for Compose and the Helm chart, tested in the pipeline. New: `SandboxesNotWatched`, when the launcher stops answering.
-- **Tried for real:** in Compose, a Tic-Tac-Toe changed to start a program raised `GameMadeForbiddenCall` with its id and `clone`. In kind, the chart's Prometheus found stand-in Game Host pods and raised the same alert. The whole chart was not installed this time.
-- **Not there:** the chart's Grafana has no dashboards; Compose's has.
+- **Cause, Game Host:** the games were never gone, their state was in Redis. Only a move took a session off a dead host, but clients sync first after a crash, so nobody did. And every call that found the same host gone counted as a failure of the game. Now a sync moves the session too, and one lost host counts once.
+- **Cause, Platform:** a client that reached the wrong instance was refused without being told the right one. Now the refusal and every room read name the owner, and the browser opens a new socket to it. The load-test client was wrong in the same way and is corrected.
+- **Tried for real:** two Platforms and two Game Hosts in Compose. Game Host killed: 2 games lost before, 0 in three runs after. Both killed at once: 4 before, 0 in two runs after.
+- **Not shown:** the one game that the October run lost with a stopped Platform did not repeat in the old code; tests and a browser sent to the wrong instance show its cause. The large cluster run was not repeated.
+- **Remains:** with every Game Host dead, recovery took up to 28.4 s of the 30 s allowed, the time a Game Host needs to boot. A join still finds the owner by retrying.
 
 ## Current State
 

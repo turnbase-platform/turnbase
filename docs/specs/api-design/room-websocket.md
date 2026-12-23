@@ -709,7 +709,7 @@ The client follows this sequence on entering a room:
 
 1. REST join or create → response sets routing hint directing traffic to the owning pod.
 2. Client establishes WebSocket (`/ws`) to the owning pod.
-3. Client subscribes to `/topic/room.{roomId}`, `/user/queue/room-state`, `/user/queue/errors`, and — if a player — `/topic/room.{roomId}.chat`; and — if team-assigned — `/topic/room.{roomId}.team.{teamId}`; and `/topic/room.{roomId}.start`.
+3. Client subscribes to `/topic/room.{roomId}`, `/user/queue/room-state`, `/user/queue/errors`, and — if a player — `/topic/room.{roomId}.chat`; and — if team-assigned — `/topic/room.{roomId}.team.{teamId}`; and `/topic/room.{roomId}.start`. `/user/queue/errors` comes first: a rejection of one of the others is sent there, and is lost if nobody is subscribed yet.
    Each `SUBSCRIBE` carries a `receipt` header. The server answers it with a `RECEIPT` frame (`receipt-id` = the header's value) once the broker has registered the subscription, and **a client must not act on the room before the receipts for step 3 have arrived** — not send `REQUEST_ROOM_STATE` or any other command. The broker registers a `SUBSCRIBE` on an executor, independently of the frames the client sends next: a `REQUEST_ROOM_STATE` can be answered before `/user/queue/room-state` is registered, and an event broadcast in between never reaches `/topic/room.{roomId}` (a `READINESS_CHANGED` lost that way is the `ready_timeout` of `load-testing.md` §13 finding 4). A `SUBSCRIBE` the server drops or rejects (an unauthorized destination, Tier 6) gets no `RECEIPT`; the client treats that as an incomplete attach.
 4. Client sends `REQUEST_ROOM_STATE` on `/app/room.{roomId}.member`.
 5. Server acquires room lock → reads current state → stamps snapshot with current version → sends `ROOM_STATE` to `/user/queue/room-state` for the requesting user → releases lock.
@@ -768,7 +768,7 @@ errors use the envelope above, and REST errors use [error-handling.md](error-han
 | `AI_NOT_SUPPORTED` | `ADD_AI_PLAYER` when the game does not support AI players |
 | `KICKED` | Unicast notification to a player removed by the host (no `correlationId`) |
 | `SLOT_RELEASED` | A reconnection attempt lost the race to its own grace expiry — the reservation was resolved before the client returned (reconnection-flow.md FR-EXPIRY-005). The client falls into the late-join path (FR-REJOIN-007); this is an ordinary outcome of returning as the window closes, not a fault |
-| `ROOM_UNAVAILABLE_RETRY` | `SUBSCRIBE` to a room this pod does not own — ownership changed between the REST join and the subscription (see below). Carries `retryAfterMs`; the client backs off and re-runs the join flow. Also returned by the REST join/rejoin call, where it is an HTTP error rather than a frame; to a `START_GAME` while the room is already starting its game; and to any room command or chat message the room was too busy to get to in time, in which case nothing was done and it may be sent again |
+| `ROOM_UNAVAILABLE_RETRY` | `SUBSCRIBE` to a room this pod does not own — ownership changed between the REST join and the subscription (see below). Carries `retryAfterMs` and, when the owner is alive, its name as `instance`; the client backs off and opens a new socket to that instance. Also returned by the REST join/rejoin call, where it is an HTTP error rather than a frame; to a `START_GAME` while the room is already starting its game; and to any room command or chat message the room was too busy to get to in time, in which case nothing was done and it may be sent again |
 | `UNKNOWN_COMMAND` | Unrecognised `type` in command envelope |
 | `UNKNOWN_PARAMETER` | `CHANGE_PARAMETERS` with a key not declared in the game's manifest |
 | `PARAMETER_TYPE_MISMATCH` | `CHANGE_PARAMETERS` value does not match the manifest's declared type |
@@ -816,8 +816,10 @@ bounded `retryAfterMs`; worst case ≈10s of client-side retrying, bounded by th
   the REST join, but between that call and the client's `SUBSCRIBE` another pod's reconciliation sweep
   can take a room that was momentarily free. The handler therefore **re-verifies ownership at subscribe
   time** and rejects rather than serving a subscription to a room it does not own — holding a client's
-  socket is never evidence of owning that client's room. The client's response is the same: back off
-  for `retryAfterMs` and re-run the join flow, which re-resolves the affinity hint.
+  socket is never evidence of owning that client's room. The payload names the live owner as `instance`;
+  it is absent when none is known. The client backs off for `retryAfterMs` and opens a **new socket**, with
+  `instance` as its affinity hint or without a hint if it is absent. It does not need to join again: it is
+  still a participant. Subscribing again on the same socket reaches the same wrong instance.
 
 `CHANGE_PARAMETERS` is validated as a **whitelist** against the manifest of the game version pinned to
 the room — unknown keys are rejected outright, so the broadcast `parameters` object is bounded by the

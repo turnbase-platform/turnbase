@@ -84,7 +84,7 @@ return {2, ARGV[1], ep}                                              -- ADOPTED
 
 | Result | Caller does |
 |---|---|
-| `0` — redirect | Refresh the client's affinity hint to the named live owner and return a retry directive. Do **not** proxy. |
+| `0` — redirect | Name the live owner to the client: a read answers normally with the owner in its affinity header, a refused subscription carries it (§1.7). A join returns a retry directive. Do **not** proxy. |
 | `1` — already mine | Proceed, using the returned epoch. |
 | `2` — adopted | Run the adoption procedure (§1.4) with the new epoch, then proceed. |
 
@@ -311,6 +311,11 @@ affinity hint — but between that call and the client's STOMP `SUBSCRIBE`, anot
 can take a free room. The WebSocket handler therefore **re-verifies ownership at subscribe time** and
 rejects a subscription to a room it does not own with `ROOM_UNAVAILABLE_RETRY`, rather than serving
 it. Holding a client's socket is never evidence of owning that client's room.
+
+**A redirect names the owner.** The rejection carries the live owner's name as `instance`, and a room read
+(`GET`, or an invite code) answers with it on whichever instance it lands. Without the name a client can only guess,
+and with several instances it can guess wrong until its time runs out. A client whose subscription is rejected opens
+a new socket to the named instance; retrying on the same socket can never succeed.
 
 ---
 
