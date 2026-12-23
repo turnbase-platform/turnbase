@@ -102,7 +102,8 @@ application's database password, the Redis password and the store's credential p
 
 ## 7. What is still missing
 
-- Automated deployment and the infrastructure code for one provider.
+- Automated deployment. The infrastructure code for one provider exists as OpenTofu templates that have never been applied, for one server
+  with Docker Compose and not for this chart ([ADR-0024](../../decisions/0024-single-server-on-ovhcloud.md), `turnbase-platform/deploy/tofu/`).
 - Backups. History is the first data worth keeping ([`local-environment.md`](local-environment.md) §10 OQ-002).
 - NetworkPolicies, and placing the Game Host on machines of its own (`IMP-M22-05`).
 - TLS between the platform, the Game Host and the databases the chart runs itself.

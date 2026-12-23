@@ -8,7 +8,7 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| [0001](0001-local-first-mvp-platform.md) | Local-first MVP platform (Docker Desktop Kubernetes) | Accepted; §3 superseded by 0023 |
+| [0001](0001-local-first-mvp-platform.md) | Local-first MVP platform (Docker Desktop Kubernetes) | Accepted; §3 superseded by 0023, the AWS direction of §4 by 0024 |
 | [0002](0002-websocket-room-affinity.md) | WebSocket scaling via room affinity | Accepted |
 | [0003](0003-mvp-availability-target.md) | MVP availability target of 99% | Accepted |
 | [0004](0004-account-erasure-pseudonymization.md) | Account erasure via history pseudonymization | Accepted |
@@ -31,6 +31,7 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 | [0021](0021-deployment-profiles.md) | Two deployment profiles: scaled Kubernetes and single instance; instance addressing as a contract | Accepted |
 | [0022](0022-distribution-on-github.md) | Distribution on GitHub only: public coordinates `io.github.turnbase-platform` and `@turnbase-platform/gdk`, Pages Maven repositories, release-asset FE GDK | Accepted |
 | [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox | Accepted |
+| [0024](0024-single-server-on-ovhcloud.md) | The first hosted deployment is one server at OVHcloud, described in OpenTofu | Accepted; deployment postponed |
 
 ## Provenance
 

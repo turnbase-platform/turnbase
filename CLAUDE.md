@@ -15,7 +15,7 @@ TurnBase is a platform for hosting and playing multiplayer games online. It prov
 
 ## Current Phase
 
-**Phase 1 — Implementation**, under way; **M22 is open** with its game-sandbox part ([ADR-0023](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game is untrusted and gets a gVisor sandbox of its own, the only runtime since `IMP-M22-07`). Its cloud deployment part (ADR-0021) still needs planning. M21 (public release) closed 2026-11-08: every repository is public (Apache-2.0) and `0.1.0` of `turnbase-common` and `turnbase-sdk` is released on GitHub Pages / Releases ([ADR-0022](docs/decisions/0022-distribution-on-github.md)).
+**Phase 1 — Implementation**, under way; **M22 is open** with its game-sandbox part ([ADR-0023](docs/decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game is untrusted and gets a gVisor sandbox of its own, the only runtime since `IMP-M22-07`). The cloud deployment is **postponed by the owner**: OpenTofu templates for one small OVHcloud server exist and are never applied ([ADR-0024](docs/decisions/0024-single-server-on-ovhcloud.md)). M21 (public release) closed 2026-11-08: every repository is public (Apache-2.0) and `0.1.0` of `turnbase-common` and `turnbase-sdk` is released on GitHub Pages / Releases ([ADR-0022](docs/decisions/0022-distribution-on-github.md)).
 The register ([`registry.md`](docs/implementation/registry.md)) holds the open items and
 [STATUS.md](STATUS.md) the progress; closed milestones are in `docs/implementation/archive/`.
 
@@ -37,7 +37,7 @@ specification, not in code — use the **`spec-defect`** skill.
 | Frontend (platform) | React 19, TypeScript | Clean, responsive, modern |
 | Design system | [Astryx](https://github.com/facebook/astryx) (`@astryxdesign/core`) + the TurnBase theme | Astryx is Meta's open-source design system — 150+ components, MIT, React 19+. **Pin exact versions; it is Beta.** The look is TurnBase's own — a custom theme built with `astryx theme build` and committed, Light/Dark/Auto, Figtree + Pixelify Sans self-hosted ([ADR-0017](docs/decisions/0017-turnbase-visual-identity.md), amending 0013 §4). Look components up with `npm run astryx -- component <Name>` or the `astryx` MCP server, never from a list in this repo ([ADR-0013](docs/decisions/0013-astryx-design-system.md)) |
 | Game UIs | Any JS-compilable language | Sandboxed iframes |
-| Infrastructure | Kubernetes | Auto-scaling by traffic and active games |
+| Infrastructure | Kubernetes (Helm); one server with Docker Compose for a small test | Auto-scaling by traffic and active games in the Kubernetes profile (ADR-0021). OpenTofu templates for the one server: checked, never applied (ADR-0024) |
 | Build (backend) | Maven | |
 | Build (frontend) | Vite | Astryx ships pre-built CSS and the TurnBase theme is built ahead of time — no StyleX plugin, no PostCSS, no Babel config |
 | Metrics | Micrometer → Prometheus → Grafana | Spring Boot native |
