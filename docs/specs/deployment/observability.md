@@ -56,13 +56,11 @@ scrape_configs:
   - job_name: gamehost
     metrics_path: /actuator/prometheus
     static_configs: [{ targets: ['gamehost:8081'] }]
-  - job_name: promtail                         # one counter only: how sandboxes ended (§7)
-    static_configs: [{ targets: ['promtail:9080'] }]
 ```
 
-Under Kubernetes the Helm chart's Prometheus uses the same two jobs with the chart's Service DNS names
-(`<release>-platform:8081`, `<release>-gamehost:8081`) as static targets (`IMP-M15-06` adds it; the
-chart scrapes only itself today). The scrape path and port do not change.
+Under Kubernetes the Helm chart's Prometheus uses the same two jobs, path and port, and finds every pod through the headless
+Services `<release>-platform-pods` and `<release>-gamehost-pods`. Through an ordinary Service each scrape would reach another
+pod, and its counters would seem to jump.
 
 `http.server.requests` publishes percentile histograms, with a 5 ms minimum and a 30 s maximum expected
 value, so that FR-MET-001's latency quantiles and the `HighLatencyP95` alert can be evaluated. It is on
@@ -308,7 +306,7 @@ deploy/compose/grafana/
     ├── jvm-and-database.json        # FR-MET-004/006
     ├── redis-by-concern.json        # FR-MET-005
     ├── room-lifecycle.json          # FR-JOB-011 duty counters, teardown backlog
-    └── game-sandboxes.json          # game-sandbox.md §8: live, start time, how each ended
+    └── game-sandboxes.json          # game-sandbox.md §8: live, start time, memory, CPU, how each ended
 ```
 
 ```yaml
@@ -337,7 +335,8 @@ log line the platform emits.
 
 ## 6. Alert routing
 
-Rules in Prometheus, notification in Alertmanager — a tenth long-running container.
+Rules in Prometheus, notification in Alertmanager — a tenth long-running container. Compose and the Helm chart use the same file,
+`deploy/helm/turnbase/files/alert-rules.yml` in `turnbase-platform`; its tests are `deploy/helm/test/alert-rules-test.yml` and run in the pipeline.
 
 | Rule | Expression sketch | For | Requirement |
 |---|---|---|---|
@@ -347,10 +346,13 @@ Rules in Prometheus, notification in Alertmanager — a tenth long-running conta
 | `DbPoolSaturated` | `hikaricp_connections_active / hikaricp_connections_max` > 0.8 | 2m | FR-ALERT-004 |
 | `ReconciliationRepairsPersist` | repairs applied on > 3 consecutive runs, **or** a room detected-but-unrepaired > 10m | — | FR-ALERT-006 |
 | `TeardownOwed` | `turnbase_teardown_owed_age_seconds` > 900 | — | FR-ALERT-007 |
-| `GameMadeForbiddenCall` (critical) | launcher saw a sandbox end with `forbidden-syscall` | — | `platform-architecture.md` FR-OBS-005 |
+| `GameMadeForbiddenCall` (critical; names game, version and system call) | `turnbase_sandbox_died_total{reason="forbidden-syscall"}` rose in 5m, or is new | — | `platform-architecture.md` FR-OBS-005 |
 | `GameSentMalformedReply` (critical) | `turnbase_sandbox_closed_total{reason="MALFORMED_REPLY"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
-| `GameHitItsLimits` (warning) | launcher saw `limit-exceeded` or `exit-3` (heap full) | — | `platform-architecture.md` FR-OBS-005 |
+| `GameHitItsLimits` (warning; names game and version) | the same for `limit-exceeded` and `heap-full` | — | `platform-architecture.md` FR-OBS-005 |
 | `GamesHanging` (warning) | `turnbase_sandbox_closed_total{reason="TIMEOUT"}` rose in 5m. `SLOW_LIMIT` needs no alert of its own: it happens only while other rooms hang, and those end as `TIMEOUT` | — | `platform-architecture.md` FR-OBS-005 |
+| `SandboxesNotWatched` (critical) | `turnbase_sandbox_watched == 0`: the launcher does not answer, so a forbidden call would raise no alert | 1m | `platform-architecture.md` FR-OBS-005 |
+
+"Or is new" matters: a game's first death creates its series at 1, and `increase()` sees nothing in that.
 
 `DbPoolSaturated` fires at 16 of 20 connections (`local-environment.md` §7.9), which is worth knowing
 before tuning either number.
@@ -370,7 +372,7 @@ third party before the stack will run.
 visible in Alertmanager's UI and in Grafana; what is missing is only the delivery. This is stated
 because "alerts are configured" and "alerts reach a human" are different claims, and FR-ALERT-005 is
 the second one. A developer running locally has the first; a deployment that wants the second sets
-one environment variable.
+one environment variable, or `observability.alertmanager.webhookUrl` in the Helm chart.
 
 ---
 
@@ -384,9 +386,8 @@ one environment variable.
 - **No tail-based sampling.** §4.
 - **No log-based metrics.** Deriving a counter from a Loki query is slower and less reliable than a
   Micrometer counter, and the temptation only arises when someone forgot to add the metric.
-  **One exception:** `turnbase_launcher_sandbox_ended_total`, which Promtail counts from the sandbox launcher's log. The
-  launcher holds privileges and therefore has no network, so nothing can scrape it, and its log is the only account of
-  a sandbox's end that the game cannot influence ([`../game-host/game-sandbox.md`](../game-host/game-sandbox.md) §8).
+  The sandbox launcher has no network and cannot be scraped; the Game Host asks it over a Unix socket and publishes what it
+  says ([`../game-host/game-sandbox.md`](../game-host/game-sandbox.md) §8).
 - **No profiling (Pyroscope) and no synthetic monitoring.** Neither is named by a requirement.
 
 ---

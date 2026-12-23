@@ -1,11 +1,12 @@
 ## Last Session Summary
 
-**Date:** 2026-12-23 (session 305): **`IMP-M22-13` done: OpenTofu templates for one small server at OVHcloud. Nothing was ordered or applied.** The owner postponed the deployment itself.
+**Date:** 2026-12-23 (session 306): **`IMP-M22-06` done: what each sandbox uses and why it died is in Prometheus, seen from outside the sandbox.**
 
-- **Decision** ([ADR-0024](docs/decisions/0024-single-server-on-ovhcloud.md)): a test for friends and family runs on one server with Docker Compose. The Helm chart stays the production-oriented profile.
-- **Templates** (`turnbase-platform/deploy/tofu/`): one VPS, DNS for two domains, a private backup bucket. The server and the bucket refuse to be destroyed; the state file is encrypted.
-- **Checked** in the pipeline without credentials, against a mocked provider. Ten deliberate breakages were each caught.
-- **Not shown:** that OVHcloud accepts the order, its plan names and the permissions. Only a real apply shows that.
+- **Metrics:** memory and CPU per sandbox, and deaths with game, reason and system call. The Game Host asks the launcher over a second Unix socket; the launcher still has no network.
+- **The forbidden call has a name.** Neither gVisor's metrics nor its monitoring feed report it, only its debug log does. The launcher keeps the last 64 KB of that log in memory.
+- **Alerts:** one rules file for Compose and the Helm chart, tested in the pipeline. New: `SandboxesNotWatched`, when the launcher stops answering.
+- **Tried for real:** in Compose, a Tic-Tac-Toe changed to start a program raised `GameMadeForbiddenCall` with its id and `clone`. In kind, the chart's Prometheus found stand-in Game Host pods and raised the same alert. The whole chart was not installed this time.
+- **Not there:** the chart's Grafana has no dashboards; Compose's has.
 
 ## Current State
 
@@ -16,7 +17,7 @@
 
 ## Next Priorities
 
-- **`IMP-M22-06`** (gVisor's own metrics and runtime monitoring) is the open item that needs no cloud.
+- **Nothing in M22 can go on without the cloud.** `IMP-M22-05` and `IMP-M22-08` are the open items.
 - **Postponed by the owner, do not start:** the deployment. It still lacks the server's setup, a Compose file fit for the internet, a deployment command, the backup job and a tested restore. `IMP-M22-05` waits for it, and `IMP-M22-08` for `IMP-M22-05`.
 - Then Phase C (`docs/specs/backlog.md` *Load-test findings*).
 

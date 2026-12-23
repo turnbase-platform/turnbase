@@ -65,7 +65,7 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | `IMP-M22-03` | Fewer launcher privileges | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | DONE |
 | `IMP-M22-04` | A shorter handler limit, and a bound on threads slow games hold | `turnbase-game-host`, `turnbase` | `IMP-M22-02` | DONE |
 | `IMP-M22-05` | The sandbox on separate machines, measured | `turnbase-platform`, `turnbase-game-host` | `IMP-M22-07` | READY |
-| `IMP-M22-06` | gVisor's own metrics and runtime monitoring | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | READY |
+| `IMP-M22-06` | gVisor's own metrics and runtime monitoring | `turnbase-game-host`, `turnbase-platform` | `IMP-M22-02` | DONE |
 | `IMP-M22-07` | The sandbox is the default, Espresso is removed | `turnbase-game-host`, `turnbase-platform`, `turnbase` | `IMP-M22-03`, `IMP-M22-04` | DONE |
 | `IMP-M22-08` | An independent security review | `turnbase` | `IMP-M22-05`, `IMP-M22-06`, `IMP-M22-09`, `IMP-M22-10` | READY |
 | `IMP-M22-09` | A bound on platform threads hanging games hold | `turnbase-platform`, `turnbase` | `IMP-M22-04` | DONE |

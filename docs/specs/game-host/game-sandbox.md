@@ -40,7 +40,7 @@ This is the only way a game runs. What happens around it (sessions, the Redis re
 | Part | Does | Trusted |
 |---|---|---|
 | `SandboxGameRuntime`, `GameSandbox` | Keep one sandbox per session, send calls, enforce deadlines, read replies | Yes |
-| `SandboxLauncher` | Accepts a connection, joins it to one sandbox, destroys the sandbox when the connection ends. It copies bytes and never interprets them | Yes, and privileged |
+| `SandboxLauncher` | Accepts a connection, joins it to one sandbox, destroys the sandbox when the connection ends. It copies bytes and never interprets them. Tells the Game Host what each sandbox uses and how it died (§8) | Yes, and privileged |
 | `SandboxMain` | The process inside: loads the game, answers calls | **No.** The game shares its JVM, so nothing in it is a security control |
 
 The connection is the sandbox's lifetime. Closing it destroys the sandbox, and a sandbox that dies closes it. If the
@@ -85,11 +85,13 @@ parameters, so a compromised Game Host gains no more than blank sandboxes.
   at once and the start is refused. The Platform is given the same number (`TURNBASE_MAX_SESSIONS_PER_HOST` in Compose,
   `gamehost.sandbox.maxRooms` in Helm), so it stops choosing the host in time. Sizing: `../deployment/local-environment.md` §7.9.
 - **Limits are a condition for running.** The launcher sets up its cgroups first and exits if it cannot.
-- **Socket.** Readable and writable by the Game Host's group only.
+- **Sockets.** `launcher.sock` gives a sandbox, `status.sock` answers one question: how the sandboxes are (§8). Both are readable
+  and writable by the Game Host's group only. A `launcher.sock` connection first carries the sandbox's id, 37 bytes, written by the launcher;
+  everything after it comes from the sandbox.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `SANDBOX_SOCKET` | `/run/turnbase-sandbox/launcher.sock` | Where it listens |
+| `SANDBOX_SOCKET` | `/run/turnbase-sandbox/launcher.sock` | Where it listens; `status.sock` is in the same directory |
 | `SANDBOX_POOL_SIZE` | `2` | Blank sandboxes kept booted |
 | `SANDBOX_MAX` | `50` | Rooms at one time; the pool comes on top |
 
@@ -132,7 +134,7 @@ known vulnerabilities that remain, and why, are in `turnbase-game-host/sandbox/R
 
 ## 5. The pipe
 
-`SandboxWire` defines length-prefixed frames, one reply per request:
+After the id (§4), `SandboxWire` defines length-prefixed frames, one reply per request:
 
 - **Request:** `int id`, `byte op`, then a fixed number of `int length` + bytes for that `op`. The first request is `LOAD`,
   with the game's JAR. The others carry the same JSON texts as the calls of `game-host-internals.md` §3.3.
@@ -204,35 +206,52 @@ download of the JAR, since a blank sandbox fits every game.
 
 ## 7. Failures
 
-| What happened | Failure reported | `turnbase_sandbox_closed_total` | Launcher log `reason=` |
-|---|---|---|---|
-| Handler threw | `HANDLER_EXCEPTION` | (sandbox stays) | |
-| Entry class missing or wrong | `CODE_LOAD_ERROR` | `ROOM_ENDED` | `room-closed` |
-| No answer in time | `TIMEOUT` | `TIMEOUT` | `room-closed` |
-| Still running after one second with every slow place taken | `TIMEOUT` | `SLOW_LIMIT` | `room-closed` |
-| The room stayed busy with an earlier call (§6) | Transport `ABORTED`, the input is not run | (sandbox stays) | |
-| Bad frame | `MALFORMED_OUTPUT` | `MALFORMED_REPLY` | `room-closed` |
-| Bad envelope inside a good frame | `MALFORMED_OUTPUT` or `STATE_TOO_LARGE` | (sandbox stays) | |
-| Forbidden system call | `CONTEXT_CRASH` | `CRASHED` | `forbidden-syscall` |
-| Over the memory limit | `CONTEXT_CRASH` | `CRASHED` | `limit-exceeded` |
-| Heap full, or the game exited | `CONTEXT_CRASH` | `CRASHED` | `exit-3`, or its own code |
-| Launcher missing or at its cap | Transport `UNAVAILABLE`, the start is refused | | `refused: no capacity left` at the cap |
+| What happened | Failure reported | `turnbase_sandbox_closed_total` | Launcher log `reason=` | `turnbase_sandbox_died_total` |
+|---|---|---|---|---|
+| Handler threw | `HANDLER_EXCEPTION` | (sandbox stays) | | |
+| Entry class missing or wrong | `CODE_LOAD_ERROR` | `ROOM_ENDED` | `room-closed` | |
+| No answer in time | `TIMEOUT` | `TIMEOUT` | `room-closed` | |
+| Still running after one second with every slow place taken | `TIMEOUT` | `SLOW_LIMIT` | `room-closed` | |
+| The room stayed busy with an earlier call (§6) | Transport `ABORTED`, the input is not run | (sandbox stays) | | |
+| Bad frame | `MALFORMED_OUTPUT` | `MALFORMED_REPLY` | `room-closed` | |
+| Bad envelope inside a good frame | `MALFORMED_OUTPUT` or `STATE_TOO_LARGE` | (sandbox stays) | | |
+| Forbidden system call | `CONTEXT_CRASH` | `CRASHED` | `forbidden-syscall call=…` | `forbidden-syscall`, with the call |
+| Over the memory limit | `CONTEXT_CRASH` | `CRASHED` | `limit-exceeded` | `limit-exceeded` |
+| Heap full, or the game exited | `CONTEXT_CRASH` | `CRASHED` | `exit-3`, or its own code | `heap-full`, or `exited` |
+| Launcher missing or at its cap | Transport `UNAVAILABLE`, the start is refused | | `refused: no capacity left` at the cap | |
 
 ---
 
 ## 8. Watching it
 
-Two observers, both outside the sandbox. gVisor tells the launcher how a sandbox ended; the Game Host knows what was wrong with
-what it received. The alerts are in `../deployment/observability.md` §6.
+Two observers, both outside the sandbox. The launcher sees what a sandbox uses and how it died; the Game Host knows which game it
+was and what was wrong with what it received. The alerts are in `../deployment/observability.md` §6.
 
 | Signal | Source |
 |---|---|
 | `turnbase_sandbox_closed_total{reason}` | Game Host |
 | `turnbase_sandbox_live`, `turnbase_sandbox_start_seconds` | Game Host |
 | `turnbase_sandbox_slow_calls`: places taken now, of `max-slow-calls` | Game Host |
-| `turnbase_launcher_sandbox_ended_total{sandbox_end}` | Counted from the launcher's log, because the launcher has no network and cannot be scraped (`../deployment/observability.md` §7) |
+| `turnbase_sandbox_memory_bytes`, `turnbase_sandbox_cpu_seconds_total` `{gameId, gameVersion, sandbox}` | Launcher, from the sandbox's cgroup. A blank sandbox has `gameId="none"` |
+| `turnbase_sandbox_died_total{gameId, gameVersion, reason, call}` | Launcher, for each sandbox that ended before its room did (§7) |
+| `turnbase_sandbox_watched`: 1, or 0 when the launcher does not answer | Game Host |
 
-gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22-06`).
+`gameId` is the catalogue's. The Game Host logs each death as well (`Sandbox died`), with the sandbox's and the session's id.
+
+**How it gets out of the launcher.** The launcher has no network, so nothing can scrape it. Every 5 seconds `SandboxMonitor` in the
+Game Host reads `status.sock`: one line per sandbox with memory and CPU, one per recent death. The launcher remembers the last deaths, so a
+missed question loses nothing. Whoever can read the socket learns only this.
+
+**How a forbidden call gets its name.** The exit status proves that a sandbox was killed by the filter; only gVisor's debug log says for which
+call. gVisor's runtime monitoring feed does not report calls the filter kills, and its metrics do not either, so neither is used. The log goes to
+a pipe that the game's output cannot reach, and the launcher keeps its last 64 KB in memory:
+
+- A game can make gVisor log without end. That costs the launcher no more than those 64 KB, and the line about the killed call is among the last.
+- The log quotes text a game chose, such as file names. The launcher accepts only a whole line in gVisor's own form and takes the last one. If a game
+  still managed to fake one, the alert would name a wrong call; that it fires does not depend on the log.
+- If the line is not there, the call is `unknown`.
+
+The name is the call the kernel saw, not what the game's code says. Java starts a program with `clone`, so that is the usual name for it, not `execve`.
 
 ---
 
@@ -252,10 +271,10 @@ gVisor's own metrics and its runtime monitoring feed are not connected (`IMP-M22
 
 `SandboxedGamesIT` builds the sandbox image, starts it with Testcontainers with the privileges in `launcher.yml`, and plays a hostile game
 (`HostileGame`) against it while a second room keeps playing. It covers the reach for files, network and launcher, process
-starts, forged and oversized replies, exhaustion of heap, native memory, threads and CPU, abandoned rooms, more hanging rooms than may be slow, and recovery.
+starts and the name of the call they were killed for, a forged and flooded log, forged and oversized replies, exhaustion of heap, native memory, threads and CPU, abandoned rooms, more hanging rooms than may be slow, and recovery.
 `LauncherPrivilegesIT` attacks from inside the launcher's container, as if the launcher had been taken over; the cases only AppArmor
 stops are skipped where Docker has none, and run in CI.
-`SandboxWireTest` and `SandboxGameRuntimeTest` cover the frame format and the life cycle without gVisor.
+`SandboxWireTest`, `SandboxGameRuntimeTest`, `SandboxMonitorTest` and `LogTailTest` cover the frame format, the life cycle, the metrics and the log without gVisor.
 
 A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 
@@ -267,6 +286,5 @@ A new way to attack belongs in `HostileGame` with a row in `SandboxedGamesIT`.
 |---|---|
 | A cluster with AppArmor and several nodes; the chart was tried on one local node without AppArmor | `IMP-M22-05` |
 | Separate machines, simultaneous attacks | `IMP-M22-05` |
-| gVisor's own signals | `IMP-M22-06` |
 | Review by somebody who did not build it | `IMP-M22-08` |
 | Side channels between sandboxes on one CPU | Not tested; in scope for `IMP-M22-08` |

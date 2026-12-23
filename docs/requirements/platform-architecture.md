@@ -180,7 +180,7 @@ This document defines the requirements for the game execution infrastructure: ho
 |----|-------|-------------|----------|
 | FR-OBS-001 | Metrics — sandbox count | The Game Host must expose the number of live sandboxes as a metric. | Must |
 | FR-OBS-002 | Metrics — session count | The Game Host must expose the total active session count and the session count per game version as metrics. | Must |
-| FR-OBS-003 | Metrics — memory per game | Memory use per sandbox must be available as a metric, taken from outside the sandbox. (Not implemented; `IMP-M22-06`.) | Should |
+| FR-OBS-003 | Metrics — memory per game | Memory use per sandbox must be available as a metric, taken from outside the sandbox. | Should |
 | FR-OBS-004 | Metrics — action latency | The Game Host must expose action processing latency (time from input received to response returned) as a histogram metric. | Must |
 | FR-OBS-005 | Events — sandbox lifecycle | The end of every sandbox must be recorded with its reason by something outside it: room ended, idle, timeout, limit exceeded, forbidden system call, malformed reply, crash. An end that suggests an attack must raise an alert. | Must |
 | FR-OBS-006 | Events — session lifecycle | The Game Host must emit structured log events for session creation, session completion, and session failure (with failure reason). | Must |

@@ -734,8 +734,8 @@ cannot double-deliver.
 
 ## 14. Observability (FR-OBS-*)
 
-- **Metrics (Game Host):** live sandboxes (FR-OBS-001, FR-OBS-002); memory per sandbox
-  (FR-OBS-003, `IMP-M22-06`); action latency histogram (FR-OBS-004).
+- **Metrics (Game Host):** live sandboxes (FR-OBS-001, FR-OBS-002); memory and CPU per sandbox
+  (FR-OBS-003, `game-sandbox.md` §8); action latency histogram (FR-OBS-004).
 - **Metrics (Orchestration):** active sessions, queue depth (total + per-session),
   effect-delivery latency, Game Host instance count, session-failure count, Redis op
   latency (FR-OBS-009).
