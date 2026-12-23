@@ -46,7 +46,9 @@ The policy is therefore two-sided, and both sides are required:
    exactly one entry: the true client.
    The Frontend container's nginx (`local-environment.md` §7) does the same with
    `proxy_set_header X-Forwarded-For $remote_addr` — never `$proxy_add_x_forwarded_for`, which appends
-   to what the client sent (`IMP-M10-05`).
+   to what the client sent (`IMP-M10-05`). Behind an ingress `$remote_addr` would be the ingress, so nginx first takes the
+   client from the header, but only when the peer is in `TURNBASE_FRONTEND_TRUSTED_PROXIES`, and then the last address
+   that is not itself trusted (`IMP-M22-12`).
 2. **In the application.** `X-Forwarded-For` is honoured **only** when the socket peer is inside
    `turnbase.security.trusted-proxies` (the ingress CIDR set). Otherwise the socket address is used.
    Direct connections — local `docker compose`, tests — have no proxy and fall back to the socket

@@ -35,6 +35,10 @@ The `httpOnly` session cookie is sent automatically by the browser with the WebS
 
 No separate WebSocket token is issued.
 
+The handshake is answered `403` when its `Origin` is neither `turnbase.platform.origin` nor the origin of the request
+itself. The configured origin has to be named: behind a proxy that ends TLS the request reaches the platform as plain
+`http`, so a check against the request alone refuses every browser.
+
 ## Topics
 
 | Destination | Direction | Audience | Used for |

@@ -54,7 +54,7 @@ by Spring's relaxed binding.
 | IDE / bare `docker compose` | `deploy/compose/.env`, **git-ignored**, created from `.env.example` |
 | Local Kubernetes | A `Secret`, created by `make secrets` from the same `.env` |
 | CI | GitHub Actions secrets injected as environment variables (FR-CICD-009) |
-| Production (post-MVP) | §7 |
+| Hosted Kubernetes | Secrets made beforehand and named by `existingSecret` ([`hosted-environment.md`](hosted-environment.md) §6); how they are filled is §7 |
 
 `.env.example` is committed and lists **every variable the compose files require**, each with a
 clearly fake, local-only dummy value (`local-only-change-me`) and a comment giving the shape and how
@@ -276,7 +276,8 @@ The Game Host's Redis client applies the same three properties under its own con
 
 **No TLS between services.** `platform-operations.md` puts service mesh and internal TLS out of
 scope; NFR-SEC-002's "TLS 1.2+ on all endpoints" is a client-facing requirement, and its extension
-inward is a production concern (§7).
+inward is a production concern (§7). A Redis or PostgreSQL that somebody else runs is reached over TLS
+([`hosted-environment.md`](hosted-environment.md) §5).
 
 ### MinIO / S3
 

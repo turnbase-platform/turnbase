@@ -215,7 +215,7 @@ which side wins when they disagree.
 
 ## 7. Seed data
 
-Seeds are **not** migrations. They are applied by an `ApplicationRunner` active only under the
+Seeds are **not** migrations. They are applied by an `ApplicationRunner`, the test users only under the
 `local` and `e2e` Spring profiles, reading `db/seed/*.sql`, and every statement is idempotent
 (`ON CONFLICT DO NOTHING` against fixed UUIDs).
 

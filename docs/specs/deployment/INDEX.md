@@ -19,6 +19,7 @@ escalation path rather than deferring the whole subject to a cloud phase that ha
 | File | Topic |
 |------|-------|
 | [local-environment.md](local-environment.md) | The twelve containers (including the Frontend edge) and the MinIO init job, ports and network; startup order and readiness; the 120-second suppression budget; Kubernetes vs. compose; seed data; **the consolidated configuration surface**; how tests get their dependencies |
+| [hosted-environment.md](hosted-environment.md) | The chart outside a developer's machine: Spring profile, names and HTTPS, the client's address, external PostgreSQL/Redis/S3, existing Secrets, what is still missing |
 | [schema-migrations.md](schema-migrations.md) | Flyway layout and naming, what a migration may contain, the baseline, CI drift and checksum checks, seeds, Flyway configuration |
 | [observability.md](observability.md) | Metrics, logs, traces and alert routing: Actuator/Prometheus scrape, Logback JSON → Promtail → Loki, OTLP → Tempo, Grafana provisioning, Alertmanager rules |
 | [secrets-and-configuration.md](secrets-and-configuration.md) | JWT signing keys and their rotation, database and Redis credentials, OAuth client secrets, per-environment configuration, what must never reach a log |
@@ -28,7 +29,7 @@ escalation path rather than deferring the whole subject to a cloud phase that ha
 
 ## Key Decisions
 
-- **Kubernetes is canonical; compose is the quick start** ([ADR-0001](../../decisions/0001-local-first-mvp-platform.md) §2). They are not generated from one another, so the mitigation for drift is that configuration is expressed once. No CI job applies the Helm chart to a cluster, so compose being the test substrate and Kubernetes the deployment substrate remains a drift risk that only that single configuration source, and the load-test runs of [load-testing.md](load-testing.md), exercise.
+- **Kubernetes is canonical; compose is the quick start** ([ADR-0001](../../decisions/0001-local-first-mvp-platform.md) §2). They are not generated from one another, so the mitigation for drift is that configuration is expressed once. CI renders the Helm chart but applies it to no cluster, so compose being the test substrate and Kubernetes the deployment substrate remains a drift risk that only that single configuration source, and the load-test runs of [load-testing.md](load-testing.md), exercise.
 - **The deploy is a rolling update even at one replica.** Under `Recreate` nothing overlaps, and ADR-0008's claim/adoption path — which `platform-operations.md` claims is "continuously tested rather than dormant" — would never run against a live incumbent. Rolling also makes ADR-0011's backward-compatibility rule load-bearing rather than theoretical.
 - **The monolith's readiness must not depend on the Game Host.** Coupling them would let a Game Host restart drop every WebSocket on the platform, including rooms in Lobby that are not running a game at all. A Game Host outage degrades *starting a game* and nothing else.
 - **Migrations are forward-only and backward-compatible with the previous application version** ([ADR-0011](../../decisions/0011-schema-migrations.md)). That rule is what makes FR-CICD-008's image rollback true rather than nominal.

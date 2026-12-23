@@ -87,8 +87,8 @@ mandated:
 - WebSocket per-user buckets (action: burst 10, 5/s; others), at most 4 WebSockets per user.
 
 The master switch `enabled=false` is allowed only under the `test` and `e2e` profiles
-(`RateLimitEnabledProfileCheck`); there are no per-mechanism switches yet (A1a adds them). The frontend nginx writes the ingress pod IP into `X-Forwarded-For`
-(`turnbase-frontend/nginx/default.conf.template`), so **every per-IP tier is effectively global for a
+(`RateLimitEnabledProfileCheck`); there are no per-mechanism switches yet (A1a adds them). The frontend nginx wrote the ingress pod IP into `X-Forwarded-For`
+(until `IMP-M22-12`; now the client's address, which is one address for a load generator on one machine), so **every per-IP tier is effectively global for a
 load generator**. Argon2id (m=19456 KiB, t=2) makes login and registration expensive.
 
 ### 3.3 Metrics gaps

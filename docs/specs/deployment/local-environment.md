@@ -274,7 +274,7 @@ Two things keep them honest:
 1. **Configuration is expressed once.** Both read the same `.env`-shaped key set (§7). The Helm chart
    projects it into a `ConfigMap` and a `Secret`; compose projects it into `environment:`. Neither
    file contains a literal value that the other also contains.
-2. **No CI job applies the chart to a cluster.** `platform-operations.md` FR-CICD-004/005 run
+2. **No CI job applies the chart to a cluster.** The platform pipeline only renders it (`deploy/helm/test/render-test.sh`). `platform-operations.md` FR-CICD-004/005 run
    integration and e2e against compose because a compose stack is what fits in a GitHub Actions
    runner, and no workflow applies the Helm chart anywhere. Compose being the *test* substrate and
    Kubernetes being the *deployment* substrate is therefore a standing drift risk; rule 1 (one
@@ -294,6 +294,7 @@ turnbase-platform/deploy/
     ├── Chart.yaml
     ├── values.yaml                   # defaults = §7 defaults
     ├── values-local.yaml
+    ├── values-hosted.example.yaml    # hosted-environment.md
     ├── files/sandbox-seccomp.json    # another copy of the seccomp profile
     └── templates/
         ├── platform-{deployment,service,ingress,configmap,secret,hpa}.yaml
@@ -307,14 +308,13 @@ turnbase-platform/deploy/
 ```
 
 Postgres, Redis and MinIO are `StatefulSet`s with `PersistentVolumeClaim`s so a `helm upgrade` does
-not reset the database. They are in the chart rather than as chart dependencies because ADR-0001 puts
-a managed database post-MVP: when that arrives, the change is deleting three templates and pointing a
-connection string, not unpicking a subchart.
+not reset the database. They are in the chart rather than as chart dependencies. Each can be turned off in
+favour of one that somebody else runs ([`hosted-environment.md`](hosted-environment.md) §5).
 
 The Ingress publishes two host rules — `turnbase.localhost` to the Frontend Service and
 `*.games.localhost` to the monolith Service (`IMP-GATE-74`) — with `nginx.ingress.kubernetes.io/proxy-read-timeout` raised well above the
 STOMP heartbeat interval, because the default 60 s closes an idle WebSocket that the protocol
-considers perfectly healthy.
+considers perfectly healthy. `ingress.annotations` and `ingress.tls` are for hosted environments.
 
 ---
 
@@ -493,10 +493,14 @@ that provisions its own infrastructure needs privileges it should not hold at ru
 
 ## 6. Seed data
 
-Seeds are applied by an `ApplicationRunner` under the `local` and `e2e` profiles only, never by a
+Seeds are applied by an `ApplicationRunner`, never by a
 migration ([`schema-migrations.md`](schema-migrations.md) §7). Every statement is idempotent against
 fixed UUIDs, so starting the stack twice does not duplicate anything and a seed can be edited freely
 without tripping a migration checksum.
+
+**Users and notifications exist only under the `local` and `e2e` profiles**, because their password is public. Games are
+deployed in every profile, whenever `turnbase.seed.bundles-dir` is set: it is also how a hosted environment gets the
+official games (`IMP-M22-12`).
 
 | Seeded | Content |
 |---|---|
@@ -712,6 +716,10 @@ with `envsubst` — never at build time, for the reason `game-asset-serving.md` 
 image must serve every environment. `frame-src` is *derived* from the template in
 `game-asset-serving.md` §6.3, not restated.
 
+`TURNBASE_FRONTEND_TRUSTED_PROXIES` (default empty; the chart sets it from `trustedProxies`) lists the CIDRs whose
+`X-Forwarded-For` the Frontend's nginx believes. Empty means it passes on the address that connected to it, which is right for
+compose, where nothing is in front of it.
+
 These two must remain different **registrable domains** (ADR-0007). Setting the games template to a
 subdomain of the platform origin silently removes the isolation that
 `rest-conventions.md`'s CSRF argument depends on, and nothing will fail — which is why the monolith
@@ -816,15 +824,18 @@ it and the round-robin finds the owner; the k6 pairs of `scenarios/scale-in.js` 
 | `spring.data.redis.host` | `redis` | `SPRING_DATA_REDIS_HOST` |
 | `spring.data.redis.port` | `6379` | `SPRING_DATA_REDIS_PORT` |
 | `spring.data.redis.password` | **no default** — secret, `secrets-and-configuration.md` § Redis (`TURNBASE_REDIS_PASSWORD`) | `SPRING_DATA_REDIS_PASSWORD` |
+| `spring.data.redis.username` | *(unset)* | `SPRING_DATA_REDIS_USERNAME` |
+| `spring.data.redis.ssl.enabled` | `false` | `SPRING_DATA_REDIS_SSL_ENABLED` |
 | `turnbase.artifact-store.endpoint` | `http://minio:9000` | `TURNBASE_ARTIFACT_STORE_ENDPOINT` |
 | `turnbase.artifact-store.bucket` | `turnbase-bundles` | `TURNBASE_ARTIFACT_STORE_BUCKET` |
+| `turnbase.artifact-store.region` | `us-east-1`; MinIO accepts any | `TURNBASE_ARTIFACT_STORE_REGION` |
 | `turnbase.artifact-store.access-key` / `secret-key` | **no default** — the scoped service credential, never the MinIO root pair (§5, `secrets-and-configuration.md` § MinIO / S3) | `TURNBASE_ARTIFACT_STORE_ACCESS_KEY` / `TURNBASE_ARTIFACT_STORE_SECRET_KEY` |
 | `management.server.port` | `8081` | `MANAGEMENT_SERVER_PORT` |
 | `management.server.address` | **unset**, both profiles (§1 — compose restricts by publishing the port to `127.0.0.1` on the host, not by the app's own bind address) | `MANAGEMENT_SERVER_ADDRESS` |
 | `logging.level.root` | `INFO` | `LOGGING_LEVEL_ROOT` |
 | `management.otlp.tracing.endpoint` | `http://tempo:4318/v1/traces` (OTLP/HTTP — Micrometer's exporter cannot speak gRPC, so it must not be pointed at `4317`) | `MANAGEMENT_OTLP_TRACING_ENDPOINT` |
 | `management.tracing.sampling.probability` | `0.1` | `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` |
-| `spring.profiles.active` | `local` | `SPRING_PROFILES_ACTIVE` |
+| `spring.profiles.active` | `production` in the images and the chart; compose and `values-local.yaml` set `local` | `SPRING_PROFILES_ACTIVE` |
 
 **Redis is addressed by `host` + `port`, never by `spring.data.redis.url` (`IMP-GATE-77`).** Spring Boot's `url`
 property takes precedence over `host`, `port`, `username` **and `password`**: with a `url` set, the
@@ -864,7 +875,7 @@ Credentials are **not** in this table. They are in
 
 | Property | Default | Env | Source |
 |---|---|---|---|
-| `turnbase.seed.bundles-dir` | *(unset)* | `TURNBASE_SEED_BUNDLES_DIR` | §6 — read only under the `local` and `e2e` profiles |
+| `turnbase.seed.bundles-dir` | *(unset)* | `TURNBASE_SEED_BUNDLES_DIR` | §6 — read in every profile |
 
 ---
 
@@ -963,8 +974,8 @@ if the platform start is ever on a request path (scale-to-zero).
 - **No service mesh, no internal TLS, no mTLS between monolith and Game Host.** Out of scope in
   `platform-operations.md`; the two run in one cluster on one network.
 - **No HPA.** `FR-SCALE-*` is post-MVP (ADR-0001 §5). The chart has a template for it, disabled.
-- **No cloud manifests.** ADR-0001 §4. The Helm chart's values are the seam: a cloud deployment
-  changes `values-*.yaml`, not templates.
+- **No cloud manifests.** The Helm chart's values are the seam: a cloud deployment changes `values-*.yaml`, not
+  templates ([`hosted-environment.md`](hosted-environment.md)).
 - **No gVisor `RuntimeClass`.** gVisor runs inside the launcher's container (§7.8), so the cluster needs no runtime class.
 - **No separate Redis instances per concern.** `platform-operations.md` OQ-001 resolved this: one
   instance for game state, leases, rate limits and caching. ADR-0008's note about "a dedicated logical
