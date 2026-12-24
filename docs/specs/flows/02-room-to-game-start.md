@@ -127,7 +127,7 @@ fresh channel. `DEADLINE_EXCEEDED` quarantines that host for `quarantine-ttl` (6
 another; three timeouts end as `HOST_UNRESPONSIVE`. Any other failure is `SESSION_CREATION_FAILED` and is
 not retried. Throughout, the Monolith publishes `GAME_START_STATUS` (`STARTING`, `WAITING_FOR_HOST`,
 `LOADING_GAME`, `RETRYING`, then `FAILED` with its reason) on `/topic/room.{roomId}.start`, which every
-participant receives; the sequence ends with `GAME_STARTED` (step 10) or with `FAILED` and the unicast
+participant receives, and repeats the current one every 3 s with the time so far; the sequence ends with `GAME_STARTED` (step 10) or with `FAILED` and the unicast
 `GAME_START_FAILED`. The retry is safe because `CreateSession` is idempotent per `sessionId`.
 
 **Step 3 re-validates under the lock because host identity is mutable runtime state.** The

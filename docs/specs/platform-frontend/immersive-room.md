@@ -10,7 +10,7 @@ A game is the reason people are in the room, and a card game on a board needs th
 While a game is shown the platform **gets out of the way**: the game frame fills the window and the
 platform keeps one small, quiet presence — a round button — from which everything else is reachable.
 
-**Non-goals.** The lobby is unchanged. No new server command, event or REST field: everything here is
+**Non-goals.** The lobby is not part of this document (`platform-views.md` VW-RLOBBY-018, VW-RLOBBY-019). No new server command, event or REST field: everything here is
 presentation of state the room already carries. No change to the iframe's trust boundary
 (`shell-architecture.md` §5): sandbox, origin checks and the relay are untouched.
 
@@ -19,6 +19,10 @@ presentation of state the room already carries. No change to the iframe's trust 
 **Scope of "game shown".** The `IN_PROGRESS` room, and the `LOBBY` room whose game is still shown
 for its results (`FR-LIFE-003`). One component tree across both, as before (`shell-architecture.md`
 §8): the iframe is never remounted by `GAME_ENDED`.
+
+**From start to shown.** `GAME_STARTED` mounts the frame behind the lobby, which stays on screen as the
+last step of the start. The window becomes the game when the game posts `ready`, or when it is refused
+or times out, so nobody watches an empty frame load.
 
 ### 2.1 The window is the game
 

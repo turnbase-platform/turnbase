@@ -612,6 +612,10 @@ the HTTP one as terminal.
 hundred milliseconds to a couple of seconds and `Retry-After` is integer seconds. The header is for
 proxies and generic clients; the extension field is for the platform frontend.
 
+**A room whose game is being started answers the same way.** The start holds the room's lock, so a
+join waits behind it and may end in this `503`. The platform frontend keeps retrying for longer than a
+start can last, and after 3 s tells the user that the room is busy, probably with a game start.
+
 **This is a `503`, not a `409` or a `423`.** Nothing about the request is wrong and nothing about the
 room's state conflicts — a transient routing condition means the server cannot serve it *yet*, which
 is what `503` means, and `rest-conventions.md` already lists it for transient upstream failure.

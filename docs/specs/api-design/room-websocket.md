@@ -57,7 +57,7 @@ The following destinations extend [websocket.md](websocket.md). The game-session
 | `/topic/room.{roomId}` | server→client | Room players and spectators | All room lifecycle, membership, team, readiness, and presence events |
 | `/topic/room.{roomId}.chat` | server→client | Room players only (not spectators) | Room-channel chat messages |
 | `/topic/room.{roomId}.team.{teamId}` | server→client | Players assigned to that team | Team-channel chat messages |
-| `/topic/room.{roomId}.start` | server→client | Current room participants — players and spectators | `GAME_START_STATUS` progress while a `START_GAME` is being carried out. Ephemeral and unversioned; never replayed |
+| `/topic/room.{roomId}.start` | server→client | Current room participants — players and spectators | `GAME_START_STATUS` progress while a `START_GAME` is being carried out. Repeated every 3 s while it runs. Ephemeral and unversioned; never replayed |
 | `/user/queue/room-state` | server→client | Individual user | Unicast `ROOM_STATE` snapshot in response to `REQUEST_ROOM_STATE` |
 | `/app/room.{roomId}.member` | client→server | Room players and spectators | Member commands: readiness, role switch, snapshot request |
 | `/app/room.{roomId}.host` | client→server | Current room host | Host commands: team management, kick, parameters, game start, host transfer |
@@ -359,11 +359,15 @@ After receiving this event, clients not already told the room was closed by one 
 Published on `/topic/room.{roomId}.start` while a `START_GAME` whose preconditions hold is being carried
 out, so that every participant sees why the lobby is waiting. It is **not** on `/topic/room.{roomId}`:
 that topic is versioned and its state is reconstructible from `ROOM_STATE`, while a start phase is
-transient and would be replayed stale. It carries no `version`, is never replayed, and a client that
-subscribes mid-start sees nothing until the next phase or `GAME_STARTED`.
+transient and would be replayed stale. It carries no `version` and is never replayed.
+
+**The current phase is repeated every 3 s** until the sequence ends. Two things follow: a client that
+subscribes mid-start learns the phase within 3 s, and a client that hears nothing for longer knows
+that it has no news, rather than having to guess. No client polls for progress. `elapsedMs` is the
+time since the start was accepted, by the server's clock.
 
 ```json
-{ "type": "GAME_START_STATUS", "payload": { "phase": "WAITING_FOR_HOST" } }
+{ "type": "GAME_START_STATUS", "payload": { "phase": "WAITING_FOR_HOST", "elapsedMs": 6000 } }
 ```
 
 | `phase` | Meaning |
@@ -372,10 +376,11 @@ subscribes mid-start sees nothing until the next phase or `GAME_STARTED`.
 | `WAITING_FOR_HOST` | No Game Host is eligible yet; the platform is waiting up to `turnbase.orchestration.host-wait` for one to register (a cold stack) |
 | `LOADING_GAME` | `CreateSession` is in flight; the host is loading the game bundle and running `onInit` |
 | `RETRYING` | An attempt failed at the transport or timed out; another is under way, on a different host if one is eligible |
-| `FAILED` | The start was abandoned; `payload.reason` is the `GAME_START_FAILED` reason. The unicast error follows |
+| `FAILED` | The start was abandoned; `payload.reason` is the `GAME_START_FAILED` reason, and `SESSION_CREATION_FAILED` for any unexpected fault. The unicast error follows |
 
 Success has no phase of its own: `GAME_STARTED` on `/topic/room.{roomId}` ends the sequence. Every
-sequence ends in `GAME_STARTED` or `FAILED`; a client clears its progress display on either.
+sequence ends in `GAME_STARTED` or `FAILED`. A client clears its progress display on `FAILED`; after
+`GAME_STARTED` it shows its own last step, opening the game, until the game reports ready.
 ([ADR-0018](../../decisions/0018-game-start-resilience.md))
 
 #### `GAME_STARTED`

@@ -236,7 +236,7 @@ obligation is to not try** — no `contentWindow` access, no injected script, no
 
 The ready handshake: the game posts `ready`, the shell responds with the `init` context. Until
 `ready` arrives the shell buffers; a game that never sends it gets a visible timeout rather than a
-blank frame.
+blank frame. At a game start the lobby stays on screen until `ready` (`immersive-room.md` §2).
 
 ---
 

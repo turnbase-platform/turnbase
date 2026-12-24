@@ -232,7 +232,8 @@ prompts only when both roles are available.
 | VW-RLOBBY-015 | Chat panel (unified message view) | Players only; spectators excluded per `in-room-chat.md` FR-CHAN-004 | Visible | Visible |
 | VW-RLOBBY-016 | Team channel tab | Players with a team assignment; only when the game declares team support | Visible | Visible |
 | VW-RLOBBY-017 | Write channel switcher | Players with access to both room and team channels | Enabled | Enabled |
-| VW-RLOBBY-018 | Game start progress — a spinner and one sentence naming the current phase (starting, waiting for a game server, loading the game, retrying) while a start is in progress; on failure the reason and what to do next (the host also gets the unicast error). The Start Game button is disabled while a start is in progress | All participants, including spectators | Visible | Visible |
+| VW-RLOBBY-018 | Game start progress, inside the lobby: the three steps of a start (find a game server, set up the game, open the game), a sentence for the current one, and the time so far. The platform repeats the current phase, so silence is told apart from work and said so. The lobby stays until the game reports ready. On failure, the reason and what to do next (the host also gets the unicast error). The Start Game button is disabled while a start is in progress. Whoever enters the room during a start is told why they wait | All participants, including spectators | Visible | Visible |
+| VW-RLOBBY-019 | Room status card: what the room is waiting for, what this participant can do about it, the lost-connection and failure messages, and the Ready or Start Game control. It is always there, in one place. No change of state (a join, a readiness change, a start, a failure) moves anything else in the lobby; only a list outgrowing the rows it reserves does | All participants, including spectators | Visible | Visible |
 
 Note: Chat behavior, channel rules, and message format are fully specified in `in-room-chat.md`.
 

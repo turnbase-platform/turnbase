@@ -244,12 +244,13 @@ unchanged and no hand-written file is exempt (ADR-0017 §2.5).
 |---|---|---|
 | `no-raw-color-css`, `no-raw-color-tsx` | Any hex, `rgb()`, `hsl()`, `oklch()` color literal in a `.css` or `.tsx` file | none — `palette.ts` is a `.ts` file outside the `.tsx` rule; the generated `turnbase.{css,js,d.ts}` build is ignored by lint |
 | `no-raw-spacing-css` | A `px`/`rem` length on `padding`, `margin`, `gap`, or `inset` in a `.css` file | none |
+| `ascii-text` | A non-ASCII character in a string, a template or JSX text (see *Text* below) | none; tests and comments are not checked |
 
 **There is no inline disable**, and nothing outside `src/theme/palette.ts` may define a colour. Spacing has no exemption at all: a length that is off the
 `--spacing-*` scale is rounded to it, because a view that needs a value the scale lacks has found a
 design question, not a lint problem.
 
-Both are local rules — no third-party package defines them. No `@astryxdesign/eslint-plugin` or
+All are local rules — no third-party package defines them. No `@astryxdesign/eslint-plugin` or
 equivalent exists (checked against the npm registry, not assumed); NFR-DX-004's "the library ships an
 ESLint plugin" is Astryx's own inventory obligation for *its* tokens and components, not a substitute
 for policing raw values in *ours*.
@@ -258,6 +259,14 @@ The pre-Astryx design also enforced a third rule, `no-raw-font-size`. That one i
 forward: typography (`FR-TOK-002`) is fully Astryx-owned now, or comes from a rung-3 component's own
 props against `--spacing-*`/type tokens — there is no first-party surface left where our code sets a
 raw `font-size`.
+
+### Text (NFR-DX-005)
+
+Every word the platform itself shows is plain ASCII. It then reads the same in
+every font, screen reader and terminal. Write `...`, a comma or a full stop instead of a
+dash, `2-6` for a range, `x` for a multiplication sign. A picture is an icon component, never a
+character. Two things are left alone: text written by users and game developers, and dates and
+numbers formatted by the browser's locale. The official games follow the same rule.
 
 ---
 
@@ -371,6 +380,7 @@ platform code — the obligation is to *use* it, not to rebuild it.
 | NFR-DX-002 | **Astryx** — full TypeScript; typed props on rung-3 components |
 | NFR-DX-003 | §5 — CSS Modules scope our styles mechanically; Astryx's are pre-scoped |
 | NFR-DX-004 | §4 — the two import-boundary rules |
+| NFR-DX-005 | §5 *Text* — the `ascii-text` lint rule |
 | NFR-PERF-001 | **Astryx** — pre-built CSS, no runtime style engine, per-component import paths |
 | NFR-PERF-002 | §6, §8 — no `backdrop-filter`; effects are reduced-motion-aware and the starfield pauses when hidden |
 | NFR-VER-001 | §1, §6 — exact pins and codemod-driven upgrades |

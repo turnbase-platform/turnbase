@@ -73,6 +73,8 @@ offered no way out. Four independent defects produced it:
    The topic is **ephemeral and unversioned**: it is not replayed, and a client that attaches
    mid-start simply shows nothing until the next phase or `GAME_STARTED`. Subscription is
    allowed to any current participant of the room; anyone else is silently dropped.
+   *Amended 2026-12-24 (`IMP-M22-15`):* the current phase is repeated every 3 s with `elapsedMs`, so a
+   client that attaches mid-start learns it within 3 s, and silence means no news rather than no change.
 
 ## Alternatives rejected
 
