@@ -3,7 +3,7 @@
 The wiring between the four observability containers of
 [`local-environment.md`](local-environment.md) §1 and the requirements that name them.
 `../../requirements/platform-operations.md` owns **what** must be observable — FR-OBS-001…005,
-FR-MET-001…007, FR-TRACE-001…004, FR-ALERT-001…007, CON-003…006. This document owns **how**.
+FR-MET-001…007, FR-TRACE-001…004, FR-ALERT-001…011, CON-003…006. This document owns **how**.
 
 Closes review blocker **IR-04**: Prometheus, Grafana, Loki and Tempo were listed containers with
 nothing between them and the requirement text, and all ten `FR-MET-*`/`FR-TRACE-*` requirements were
@@ -22,7 +22,7 @@ alerts evaluating — not as a minimum that happens to satisfy the words.
 | **Metrics** | Micrometer in each JVM | Prometheus **scrapes** `/actuator/prometheus` on the management port | Prometheus | FR-MET-001…007, CON-003 |
 | **Logs** | Logback JSON encoder → stdout | Promtail tails the container log files and **pushes** | Loki | FR-OBS-001…005, CON-004 |
 | **Traces** | OpenTelemetry Java agent | OTLP/gRPC **push** to `tempo:4317` | Tempo | FR-TRACE-001…004, CON-005 |
-| **Alerts** | Prometheus rule evaluation | Alertmanager | — | FR-ALERT-001…007 |
+| **Alerts** | Prometheus rule evaluation | Alertmanager | — | FR-ALERT-001…011 |
 | **Dashboards** | — | Grafana queries all three | Grafana | CON-006, NFR-OBS-001 |
 
 **Metrics are pulled and the other two are pushed**, and that asymmetry is not an accident of tooling.
@@ -49,6 +49,7 @@ FR-ADM-001). Adding an ingress rule to make scraping convenient would publish th
 # prometheus.yml
 global:
   scrape_interval: 15s
+  evaluation_interval: 15s
 scrape_configs:
   - job_name: platform
     metrics_path: /actuator/prometheus
@@ -56,11 +57,23 @@ scrape_configs:
   - job_name: gamehost
     metrics_path: /actuator/prometheus
     static_configs: [{ targets: ['gamehost:8081'] }]
+  - job_name: postgres-exporter
+    static_configs: [{ targets: ['postgres-exporter:9187'] }]
+  - job_name: redis-exporter
+    static_configs: [{ targets: ['redis-exporter:9121'] }]
 ```
 
-Under Kubernetes the Helm chart's Prometheus uses the same two jobs, path and port, and finds every pod through the headless
+Under Kubernetes the Helm chart's Prometheus uses the same jobs, paths and ports, and finds every pod of the platform and the Game Host through the headless
 Services `<release>-platform-pods` and `<release>-gamehost-pods`. Through an ordinary Service each scrape would reach another
 pod, and its counters would seem to jump.
+
+`evaluation_interval` is set because its default is one minute, which would add up to a minute to every alert's delay.
+
+**A scrape never waits for PostgreSQL or Redis.** Every gauge that needs one of them is refreshed in the background and
+the scrape reads the last value: the business gauges (§2.1), and the Game Host load gauges `turnbase_gamehost_*`, which
+are read from Redis every 10 seconds. A gauge that asked Redis during the scrape would hold the scrape until it timed out,
+and Prometheus would report the platform as down whenever Redis is. While Redis cannot answer, the last known load stays, so
+autoscaling keeps the fleet as it is.
 
 `http.server.requests` publishes percentile histograms, with a 5 ms minimum and a 30 s maximum expected
 value, so that FR-MET-001's latency quantiles and the `HighLatencyP95` alert can be evaluated. It is on
@@ -127,9 +140,7 @@ FR-MET-005 also states Redis is **not** used for WebSocket pub/sub. There is del
 `concern="pubsub"` value, and its absence is the assertion: fan-out is in-process under room affinity
 (ADR-0002).
 
-### 2.3 The three metrics named by other specs
-
-Named elsewhere in the corpus and collected here so nothing owns them only in passing:
+### 2.3 Metrics named by other specs, and those the alerts need
 
 | Metric | Named by | Alert |
 |---|---|---|
@@ -137,6 +148,25 @@ Named elsewhere in the corpus and collected here so nothing owns them only in pa
 | `turnbase.teardown.owed.age` (exported `turnbase_teardown_owed_age_seconds`) | `room-lifecycle.md` §6 | FR-ALERT-007 |
 | `turnbase.effect.address_rejected.total{kind}` | [`../api-design/websocket.md`](../api-design/websocket.md) § `GAME_EVENT` | none — WARN log only |
 | Per-duty reconciliation counters | `platform-operations.md` FR-JOB-011 | FR-ALERT-006 |
+| `turnbase.game.start{outcome,reason}`, a timer from the Start button to the first view of the game | here | FR-ALERT-009 |
+| `turnbase.game.sessions.failed.total`, games given up by the retry limit | here | FR-ALERT-003 |
+
+### 2.4 PostgreSQL and Redis, seen from outside the platform
+
+The platform's own metrics say how long it waited for a database, not why. Two exporters ask the databases themselves:
+
+| Exporter | Logs in as | What it adds |
+|---|---|---|
+| `postgres_exporter` | `turnbase_monitor` ([`secrets-and-configuration.md`](secrets-and-configuration.md) §4) | `pg_up`, connections by state, locks, size, dead rows, and time and calls per query from `pg_stat_statements` |
+| `redis_exporter` | the Redis password | `redis_up`, memory against its limit, commands, clients, keys |
+
+They run only where the observability stack runs: the Compose overlay, and the chart with `observability.enabled`. The minimal
+stack has neither, and `pg_stat_statements` is not loaded there. `turnbase_monitor` holds `pg_monitor`, so it reads statistics and
+no table of the platform. The exporter publishes the text of the 20 longest-running queries, cut at 120 characters;
+values are replaced by `$1` before PostgreSQL stores them. `pg_stat_statements.track_utility` is off, because statements such as `CREATE ROLE ...
+PASSWORD` are stored with the password in them.
+
+A managed PostgreSQL needs the role, the extension and the setting made beforehand ([`hosted-environment.md`](hosted-environment.md) §5).
 
 ---
 
@@ -298,12 +328,13 @@ only in Grafana's SQLite volume is lost the first time somebody runs `docker com
 the loss is silent.
 
 ```
-deploy/compose/grafana/
-├── datasources/datasources.yaml
-└── dashboards/
+deploy/compose/grafana/datasources/datasources.yaml
+deploy/helm/turnbase/files/dashboards/   # one set: Compose mounts it, the chart puts it into a ConfigMap
     ├── dashboards.yaml              # the provider: scan this directory
+    ├── reliability.json             # the first to open: firing alerts, what is up, availability against NFR-AVAIL-001, game starts
     ├── platform-overview.json       # FR-MET-001/002/003
     ├── jvm-and-database.json        # FR-MET-004/006
+    ├── postgresql.json              # FR-MET-004: connections, locks, slowest queries, size
     ├── redis-by-concern.json        # FR-MET-005
     ├── room-lifecycle.json          # FR-JOB-011 duty counters, teardown backlog
     └── game-sandboxes.json          # game-sandbox.md §8: live, start time, memory, CPU, how each ended
@@ -335,17 +366,23 @@ log line the platform emits.
 
 ## 6. Alert routing
 
-Rules in Prometheus, notification in Alertmanager — a tenth long-running container. Compose and the Helm chart use the same file,
+Rules in Prometheus, notification in Alertmanager. Compose and the Helm chart use the same file,
 `deploy/helm/turnbase/files/alert-rules.yml` in `turnbase-platform`; its tests are `deploy/helm/test/alert-rules-test.yml` and run in the pipeline.
+
+Each alert has a page in `deploy/runbooks/`, named after it and linked by its `runbook_url` (FR-ALERT-011). `deploy/runbooks/check.sh` fails the build when
+an alert has no page or a page has no alert.
 
 | Rule | Expression sketch | For | Requirement |
 |---|---|---|---|
 | `HighErrorRate` | 5xx rate / total rate > 0.01 | 5m | FR-ALERT-001 |
 | `HighLatencyP95` | `histogram_quantile(0.95, http_server_requests_seconds_bucket)` > 1 | 5m | FR-ALERT-002 |
-| `GameSessionFailureRate` | retry-limit terminations / active sessions > 0.01 | 10m | FR-ALERT-003 |
+| `GameSessionFailureRate` | retry-limit terminations in 10m / active sessions > 0.01. No waiting time: the window is in the expression | — | FR-ALERT-003 |
 | `DbPoolSaturated` | `hikaricp_connections_active / hikaricp_connections_max` > 0.8 | 2m | FR-ALERT-004 |
-| `ReconciliationRepairsPersist` | repairs applied on > 3 consecutive runs, **or** a room detected-but-unrepaired > 10m | — | FR-ALERT-006 |
+| `ReconciliationRepairsPersist` | repairs applied on > 3 consecutive runs, **or** a room detected-but-unrepaired > 10m. Counts duties b, c and f only: the repairs of a, d and e (owed teardowns, idle lobbies, rooms taken over from a dead instance) are ordinary work | — | FR-ALERT-006 |
 | `TeardownOwed` | `turnbase_teardown_owed_age_seconds` > 900 | — | FR-ALERT-007 |
+| `ServiceDown` (critical) | `up == 0` for any target, or the platform or the Game Host is no target at all | 1m | FR-ALERT-008 |
+| `GameStartsFailing` (critical) | failed / all starts in 10m > 0.2, and at least two failed | — | FR-ALERT-009 |
+| `PostgresDown`, `RedisDown` (critical) | `pg_up == 0`, `redis_up == 0` | 30s | FR-ALERT-010 |
 | `GameMadeForbiddenCall` (critical; names game, version and system call) | `turnbase_sandbox_died_total{reason="forbidden-syscall"}` rose in 5m, or is new | — | `platform-architecture.md` FR-OBS-005 |
 | `GameSentMalformedReply` (critical) | `turnbase_sandbox_closed_total{reason="MALFORMED_REPLY"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
 | `GameHitItsLimits` (warning; names game and version) | the same for `limit-exceeded` and `heap-full` | — | `platform-architecture.md` FR-OBS-005 |
@@ -354,7 +391,7 @@ Rules in Prometheus, notification in Alertmanager — a tenth long-running conta
 
 "Or is new" matters: a game's first death creates its series at 1, and `increase()` sees nothing in that.
 
-`DbPoolSaturated` fires at 16 of 20 connections (`local-environment.md` §7.9), which is worth knowing
+`DbPoolSaturated` fires above 8 of 10 connections (`local-environment.md` §7.9), which is worth knowing
 before tuning either number.
 
 `ReconciliationRepairsPersist` has two disjuncts and the second is the important one:
@@ -414,5 +451,7 @@ one environment variable, or `observability.alertmanager.webhookUrl` in the Helm
 | FR-ALERT-005 | §6 — configurable webhook, absent by default |
 | FR-ALERT-006 | §6 `ReconciliationRepairsPersist` |
 | FR-ALERT-007 | §6 `TeardownOwed`; the metric is `room-lifecycle.md` §4's |
+| FR-ALERT-008…010 | §6 rule table; §2.4 for the exporters |
+| FR-ALERT-011 | §6 — `deploy/runbooks/` and its check |
 | CON-006 | §5 — Grafana over all three stores |
 | NFR-OBS-001 | §5 — the log→trace link is what makes post-incident diagnosis possible without live access |

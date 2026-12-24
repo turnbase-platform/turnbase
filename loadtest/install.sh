@@ -27,7 +27,7 @@ auth:
   jwtKeySet: '{"active":{"kid":"k1","secret":"$(openssl rand -base64 32)","notBefore":"2020-01-01T00:00:00Z"},"retired":[]}'
 admin: { username: "admin", password: "$(r)" }
 oauth: { google: { clientId: "", clientSecret: "" } }
-observability: { grafana: { adminPassword: "$(r)" } }
+observability: { grafana: { adminPassword: "$(r)" }, postgresExporter: { password: "$(r)" } }
 YAML
   )
   echo "generated dummy secrets (git-ignored)"

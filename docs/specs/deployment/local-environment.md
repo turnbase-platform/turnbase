@@ -13,7 +13,7 @@ only by reading prose in a spec that owns something else.
 
 ## 1. What runs
 
-Thirteen long-running containers plus a one-shot MinIO init job. Seven are the system, six are the
+Fifteen long-running containers plus two one-shot jobs. Seven are the system, eight are the
 observability stack that `platform-operations.md` OQ-003 puts inside the local environment because
 operating it is a stated learning goal. The observability set is wired in
 [`observability.md`](observability.md); this section only says what runs.
@@ -34,6 +34,9 @@ operating it is a stated learning goal. The observability set is wired in
 | Tempo | `grafana/tempo` | `4317` OTLP gRPC, `4318` OTLP HTTP, `3200` HTTP | — |
 | Promtail | `grafana/promtail` | — | Loki. Tails the container log directory (`observability.md` §3) |
 | Alertmanager | `prom/alertmanager` | `9093` | — |
+| PostgreSQL exporter | `prometheuscommunity/postgres-exporter` | `9187` | PostgreSQL (`observability.md` §2.4) |
+| Redis exporter | `oliver006/redis_exporter` | `9121` | Redis |
+| Monitor role init (`postgres-monitor-init`) | `postgres:16-alpine` | — | PostgreSQL. Makes the exporter's role on each start, then exits |
 
 **MinIO images come from the `pgsty` community fork, not from MinIO** (`IMP-GATE-73`). MinIO stopped
 publishing to Docker Hub (`IMP-GATE-52`), and by 2026-09-26 its `quay.io/minio/*` repositories no
@@ -186,7 +189,7 @@ RDB snapshot" to "the last second", for one line of configuration.
 | 1 | Postgres, Redis, MinIO | `pg_isready` / `PING` / `mc ready` | everything |
 | 2 | Platform Monolith | Flyway complete, Postgres pool live, Redis reachable with the right eviction policy, `platform:sentinel` written | Game Host registration; all client traffic |
 | 3 | Game Host | sandbox launcher healthy (it is started first), Redis reachable, artifact store reachable, `Register` acknowledged by the monolith | game *sessions* only |
-| 4 | Prometheus, Loki, Tempo, Grafana, Promtail, Alertmanager | own probes | nothing |
+| 4 | Prometheus, Loki, Tempo, Grafana, Promtail, Alertmanager, the two exporters | own probes | nothing |
 
 ### The monolith's readiness must not depend on the Game Host
 

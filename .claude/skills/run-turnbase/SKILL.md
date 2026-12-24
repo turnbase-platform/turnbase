@@ -28,6 +28,7 @@ MR-11). Dummy values are fine:
 cat > turnbase-platform/deploy/compose/.env <<'ENV'
 TURNBASE_DB_OWNER_PASSWORD=rev-owner-pw
 TURNBASE_DB_APP_PASSWORD=rev-app-pw
+TURNBASE_DB_MONITOR_PASSWORD=rev-monitor-pw
 TURNBASE_REDIS_PASSWORD=rev-redis-pw
 MINIO_ROOT_USER=rev-minio
 MINIO_ROOT_PASSWORD=rev-minio-pw1

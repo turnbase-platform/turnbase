@@ -463,12 +463,13 @@ def check_code_maps(_files: list[str]) -> list[str]:
 # (RS-14): seven had dangled. A reference is a token `name.md` or `dir/name.md` in a
 # tracked, non-markdown source file of a submodule; it resolves when the file exists
 # in the umbrella corpus or among the repository's own markdown. A `§N` following it
-# must be a heading of that file. Generated output (`target/…`) is not a reference.
+# must be a heading of that file. Generated output (`target/…`) is not a reference, nor is a
+# shell variable (`$name.md`).
 
-REF_FILE = re.compile(r"(?<![\w./-])((?:[\w-]+/)*[\w-]+\.md)(?![\w-])")
+REF_FILE = re.compile(r"(?<![$\w./-])((?:[\w-]+/)*[\w-]+\.md)(?![\w-])")
 # the reference, then optional closing markup, then a run of §-references ("§1.1/§1.5, §3")
 REF_SECTION = re.compile(
-    r"(?<![\w./-])((?:[\w-]+/)*[\w-]+\.md)(?![\w-])[`}'s\s]{0,6}"
+    r"(?<![$\w./-])((?:[\w-]+/)*[\w-]+\.md)(?![\w-])[`}'s\s]{0,6}"
     r"((?:§§?\s?\d+(?:\.\d+)*(?:\s?(?:/|,|and|–|—|-|;)\s?(?:§)?\s?\d+(?:\.\d+)*)*)?)")
 REF_GENERATED = ("target/", "build/", "dist/", "node_modules/", "coverage/")
 REF_SKIP_SUFFIX = (".lock", ".png", ".jpg", ".svg", ".ico", ".woff", ".woff2", ".zip", ".jar", ".md", ".mdx")

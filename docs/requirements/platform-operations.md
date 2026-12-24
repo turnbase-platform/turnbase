@@ -97,6 +97,10 @@ For the MVP the platform runs as a single local instance (ADR-0001), so affinity
 | FR-ALERT-005 | Alert routing | Alerts must be routed to a configurable notification channel (e.g., email, Slack webhook). Alert routing configuration is external to the application. | Should |
 | FR-ALERT-006 | Reconciliation repair alert | Reconciliation repairs (FR-JOB-007) indicate a defect elsewhere in the system; the steady state is zero. An alert must fire when repairs are applied on more than 3 consecutive runs, or when any room remains detected-but-unrepaired for more than 10 minutes — the latter is the signature of a room the sweep can see but cannot fix, which is the failure mode that leaves permanently stuck rooms. | Should |
 | FR-ALERT-007 | Owed teardown alert | An alert must fire when any owed game-session teardown (`game-rooms.md` FR-XFER-005) remains outstanding for more than 15 minutes. A session that is never torn down pins guest-execution resources for the life of the process (`game-host-internals.md` §6.3/§7.1), so an unbounded backlog degrades the Game Host rather than merely leaving stale data. | Should |
+| FR-ALERT-008 | Service down alert | An alert must fire within two minutes when a platform service, or any other monitored target, stops answering. An error-rate alert cannot say this: a service that is down returns no errors. | Must |
+| FR-ALERT-009 | Game start failure alert | An alert must fire when more than 20% of the game starts of the last 10 minutes failed, and at least two of them. | Must |
+| FR-ALERT-010 | Data store down alert | An alert must fire within two minutes when PostgreSQL or Redis stops accepting connections, naming which one. | Must |
+| FR-ALERT-011 | Runbooks | Every alert must link to a page that says what it means, what players notice, how to check and how to fix it. The build must fail for an alert without a page. | Must |
 
 ### CI/CD Pipeline
 

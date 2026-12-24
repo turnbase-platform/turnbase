@@ -20,7 +20,8 @@ belongs in version control and in a `ConfigMap`, and nothing here ever does.
 | JWT signing key | Platform Monolith | **Yes** — §3 | generated at first start into `.secrets/` |
 | PostgreSQL **owner** password (`turnbase_owner`) | Provisioning only — never held by a running service | Restart of the init step | `.env` |
 | PostgreSQL **application** password (`turnbase_app`) | Platform Monolith | With a two-phase change | `.env` |
-| Redis password | Monolith, Game Host | With a two-phase change | `.env` |
+| PostgreSQL **monitoring** password (`turnbase_monitor`, `TURNBASE_DB_MONITOR_PASSWORD`) | PostgreSQL exporter, only with the observability stack | Change it and rerun the init step | `.env` |
+| Redis password | Monolith, Game Host, Redis exporter | With a two-phase change | `.env` |
 | MinIO **root** user + password | MinIO server and the init step only — never an application | Restart | `.env` |
 | MinIO scoped access key + secret | Monolith, Game Host | Yes (second key pair, then retire) | `.env` |
 | Google OAuth client ID + secret | Platform Monolith | Yes (Google permits two) | `.env`, absent by default |
@@ -28,7 +29,7 @@ belongs in version control and in a `ConfigMap`, and nothing here ever does.
 | Grafana admin password | Grafana | Restart | `.env` |
 | Alert webhook URL (`TURNBASE_ALERT_WEBHOOK_URL`) | Alertmanager | Replace the URL | `.env`, absent by default |
 
-Ten secrets, one of which rotates on a schedule. The rest rotate when something has gone wrong,
+Eleven secrets, one of which rotates on a schedule. The rest rotate when something has gone wrong,
 which is why only the first gets a mechanism and the others get a procedure.
 
 **A Slack or email webhook URL is a bearer credential**, not a configuration value: anyone holding it
@@ -204,12 +205,16 @@ cheap gate; the authoritative test is that `user_session` has a live row
 
 ### PostgreSQL
 
-Two roles, and the split is the point:
+Three roles, and the split is the point:
 
 | Role | Used by | Privileges |
 |---|---|---|
 | `turnbase_app` | The application at runtime and Flyway | `CONNECT`, `USAGE` on the schema, DML on all tables, DDL |
 | `turnbase_owner` | Provisioning only | Owns the database; `CREATE EXTENSION` |
+| `turnbase_monitor` | The PostgreSQL exporter ([`observability.md`](observability.md) §2.4) | `pg_monitor`: statistics, and no table of the platform. At most 5 connections |
+
+`turnbase_monitor` is not made by the hook below but by `deploy/helm/turnbase/files/monitor-role.sql`, which a one-shot container (a `Job` in the
+chart) runs on each start of the observability stack. It can be repeated, so it also works on a database that already exists.
 
 `turnbase_app` holds DDL because migrations run in-process at startup
 ([ADR-0011](../../decisions/0011-schema-migrations.md) §1) — separating them would mean a migration
@@ -226,7 +231,7 @@ single role — hence "second role" as the general answer.
 
 **Where the split is actually made.** `postgres:16-alpine` runs every `*.sql` and `*.sh` in
 `/docker-entrypoint-initdb.d` once, on an empty data directory, as the superuser named by
-`POSTGRES_USER`. That is the only hook, and it is where the two roles are created:
+`POSTGRES_USER`. That is the only hook, and it is where the first two roles are created:
 
 ```sql
 -- deploy/compose/initdb/01-roles.sql

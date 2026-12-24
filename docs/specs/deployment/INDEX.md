@@ -18,7 +18,7 @@ escalation path rather than deferring the whole subject to a cloud phase that ha
 
 | File | Topic |
 |------|-------|
-| [local-environment.md](local-environment.md) | The twelve containers (including the Frontend edge) and the MinIO init job, ports and network; startup order and readiness; the 120-second suppression budget; Kubernetes vs. compose; seed data; **the consolidated configuration surface**; how tests get their dependencies |
+| [local-environment.md](local-environment.md) | The containers (including the Frontend edge) and the one-shot init jobs, ports and network; startup order and readiness; the 120-second suppression budget; Kubernetes vs. compose; seed data; **the consolidated configuration surface**; how tests get their dependencies |
 | [hosted-environment.md](hosted-environment.md) | The chart outside a developer's machine: Spring profile, names and HTTPS, the client's address, external PostgreSQL/Redis/S3, existing Secrets, what is still missing |
 | [schema-migrations.md](schema-migrations.md) | Flyway layout and naming, what a migration may contain, the baseline, CI drift and checksum checks, seeds, Flyway configuration |
 | [observability.md](observability.md) | Metrics, logs, traces and alert routing: Actuator/Prometheus scrape, Logback JSON → Promtail → Loki, OTLP → Tempo, Grafana provisioning, Alertmanager rules |

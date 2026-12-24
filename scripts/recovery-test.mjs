@@ -162,7 +162,7 @@ async function main() {
   const createdEnv = !existsSync(ENV_FILE);
   if (createdEnv) {
     writeFileSync(ENV_FILE, [
-      "TURNBASE_DB_OWNER_PASSWORD=rec-owner-pw", "TURNBASE_DB_APP_PASSWORD=rec-app-pw", "TURNBASE_REDIS_PASSWORD=rec-redis-pw",
+      "TURNBASE_DB_OWNER_PASSWORD=rec-owner-pw", "TURNBASE_DB_APP_PASSWORD=rec-app-pw", "TURNBASE_DB_MONITOR_PASSWORD=rec-monitor-pw", "TURNBASE_REDIS_PASSWORD=rec-redis-pw",
       "MINIO_ROOT_USER=rec-minio", "MINIO_ROOT_PASSWORD=rec-minio-pw1", "TURNBASE_ARTIFACT_STORE_ACCESS_KEY=rec-app",
       "TURNBASE_ARTIFACT_STORE_SECRET_KEY=rec-app-secret", "TURNBASE_ADMIN_USERNAME=rec-admin", "TURNBASE_ADMIN_PASSWORD=rec-admin-pw", "",
     ].join("\n"));

@@ -68,7 +68,7 @@ for it and uses `external`. What must exist beforehand:
 
 | Store | Requirement |
 |---|---|
-| PostgreSQL 16 | The database `postgres.database` and the role `postgres.appUser`, with the grants and the three extensions (`pgcrypto`, `pg_trgm`, `btree_gin`) of [`secrets-and-configuration.md`](secrets-and-configuration.md) §4. The application's role must not be a superuser |
+| PostgreSQL 16 | The database `postgres.database` and the role `postgres.appUser`, with the grants and the three extensions (`pgcrypto`, `pg_trgm`, `btree_gin`) of [`secrets-and-configuration.md`](secrets-and-configuration.md) §4. The application's role must not be a superuser. With `observability.postgresExporter.enabled` also `pg_stat_statements` in `shared_preload_libraries`, `pg_stat_statements.track_utility` off, and the role and extension of `files/monitor-role.sql` |
 | Redis 7 | `maxmemory-policy noeviction`, which the platform asserts at startup, and no cluster mode |
 | S3-compatible store | The private bucket `minio.bucket`, and a credential limited to it with the rights in `templates/minio-policy-configmap.yaml` |
 
@@ -96,8 +96,9 @@ The chart then creates none and asks for no password. The keys are those of the 
 | `redis.existingSecret` | `TURNBASE_REDIS_PASSWORD` |
 | `minio.existingSecret` | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` |
 | `observability.grafana.existingSecret` | `GF_SECURITY_ADMIN_PASSWORD` |
+| `observability.postgresExporter.existingSecret` | `TURNBASE_DB_MONITOR_PASSWORD` |
 
-The last four matter only for what the chart runs itself. Then the same password appears in two Secrets, and the two must agree: the
+Those of `postgres`, `redis`, `minio` and Grafana matter only for what the chart runs itself. Then the same password appears in two Secrets, and the two must agree: the
 application's database password, the Redis password and the store's credential pair. Pods read a Secret when they start, so a changed one needs a restart.
 
 ## 7. What is still missing
