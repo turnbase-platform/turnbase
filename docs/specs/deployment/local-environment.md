@@ -302,6 +302,8 @@ turnbase-platform/deploy/
 ├── compose/
 │   ├── docker-compose.yml            # the core services
 │   ├── docker-compose.observability.yml
+│   ├── docker-compose.backup.yml        # continuous backup (backup-and-restore.md)
+│   ├── docker-compose.backup-store.yml  # a stand-in for the remote store
 │   ├── initdb/
 │   │   └── 01-roles.sql              # FR-CRED-005 two-role split
 │   ├── sandbox/                      # copies of the launcher settings, seccomp and AppArmor profiles
@@ -382,6 +384,9 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 # full stack, including Grafana
 docker compose -f deploy/compose/docker-compose.yml \
                -f deploy/compose/docker-compose.observability.yml up -d
+
+# with continuous backup, and a stand-in for the remote store (backup-and-restore.md)
+make up-backup
 
 # canonical path — see "Installing the chart on Docker Desktop Kubernetes" below
 ```
@@ -1005,8 +1010,8 @@ if the platform start is ever on a request path (scale-to-zero).
 - **No separate Redis instances per concern.** `platform-operations.md` OQ-001 resolved this: one
   instance for game state, leases, rate limits and caching. ADR-0008's note about "a dedicated logical
   database for ownership keys" is the escalation if `noeviction` ever has to be relaxed.
-- **No backup or restore procedure.** Postgres is a PVC on a laptop. This is a genuine gap rather than
-  a decision, and is OQ-002 below.
+- **No backup unless asked for.** `make up` keeps the data in one Docker volume, and losing it is acceptable: the seed data comes back by
+  itself. `make up-backup` adds the backup of the single server ([`backup-and-restore.md`](backup-and-restore.md)).
 
 ---
 
@@ -1016,7 +1021,5 @@ if the platform start is ever on a request path (scale-to-zero).
   "≤ 30 s to readiness" is a guess about a Spring Boot application with Flyway and a connection pool.
   It should be replaced with a measured value and a CI assertion once the stack runs, because
   FR-JOB-008's window depends on it.
-- **OQ-002** — There is no backup, restore or disaster-recovery story for the local Postgres volume.
-  For a local MVP whose data is seedable this is arguably correct, but it is undecided rather than
-  decided: nothing states whether losing the volume is acceptable. The first genuinely valuable data
-  the platform holds is game history, which FR-RET-003 retains indefinitely and nothing protects.
+- **OQ-002** — **Resolved** (2026-12-25, [ADR-0025](../../decisions/0025-continuous-encrypted-backups.md)): losing the local volume is
+  acceptable. Where the data is real, the single server backs it up continuously.

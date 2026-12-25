@@ -11,6 +11,7 @@ This document defines operational requirements for the TurnBase platform: servic
 - `../decisions/INDEX.md` — ADR-0001 (local-first platform), ADR-0002 (WebSocket room affinity), ADR-0003 (availability target), ADR-0011 (schema migrations)
 - `../specs/deployment/INDEX.md` — local environment and service topology, schema migrations, secrets and configuration
 - `../specs/deployment/observability.md` — the wiring for FR-OBS-*, FR-MET-*, FR-TRACE-* and FR-ALERT-*
+- `../specs/deployment/backup-and-restore.md` — how FR-BKP-* and NFR-BKP-* are met
 - `../specs/deployment/load-testing.md` — how NFR-LOAD-001…004 are measured (§7) and where the load-test runs report them
 
 ---
@@ -101,6 +102,7 @@ For the MVP the platform runs as a single local instance (ADR-0001), so affinity
 | FR-ALERT-009 | Game start failure alert | An alert must fire when more than 20% of the game starts of the last 10 minutes failed, and at least two of them. | Must |
 | FR-ALERT-010 | Data store down alert | An alert must fire within two minutes when PostgreSQL or Redis stops accepting connections, naming which one. | Must |
 | FR-ALERT-011 | Runbooks | Every alert must link to a page that says what it means, what players notice, how to check and how to fix it. The build must fail for an alert without a page. | Must |
+| FR-ALERT-012 | Backup alerts | An alert must fire when a backup is too old, when the database's changes are not reaching the store, when the backup has a gap, and when nothing reports on the backup although it is switched on. | Must |
 
 ### CI/CD Pipeline
 
@@ -158,6 +160,20 @@ by milestone M17.
 | FR-DBQ-005 | Explicit connection-pool size | The Platform Monolith's database connection-pool maximum size is set explicitly in configuration, never left to the library default, and is overridable per deployment environment without a code change. | Must |
 | FR-DBQ-006 | Pool size grounded in measurement | The default pool size is chosen from load-test runs on the reference node (`../specs/deployment/load-testing.md`), on the build that already satisfies FR-DBQ-001…004. The runs start from the conventional rule (PostgreSQL cores × 2 + 1) and try at least two larger values. The candidate with the highest ceiling (the last step meeting every NFR-LOAD-001…004 threshold, as `load-testing.md` defines it) wins; among candidates with that ceiling, any whose peak moves/s is within 5% of the best counts as tied, and the smallest tied value is chosen. The candidates, their results and the reason for the choice are recorded in `../specs/deployment/local-environment.md` §7.9. | Must |
 | FR-DBQ-007 | PostgreSQL server tuning (conditional) | If NFR-DBQ-001 still fails with PostgreSQL as the first thing to break once FR-DBQ-001…006 hold, the chart's PostgreSQL server settings (memory and connection limits) are tuned and the values recorded with their rationale in `../specs/deployment/local-environment.md`. | Could |
+
+### Backup and Restore
+
+Added 2026-12-25 ([ADR-0025](../decisions/0025-continuous-encrypted-backups.md)). They hold for the single-instance profile (ADR-0021) wherever its data is real.
+The Kubernetes profile meets FR-BKP-001 and FR-BKP-004 with its managed PostgreSQL.
+
+| ID | Title | Description | Priority |
+|----|-------|-------------|----------|
+| FR-BKP-001 | Automatic backup | The database and the uploaded game files are backed up continuously, without anybody starting it. | Must |
+| FR-BKP-002 | Out of the server's reach | Backups are kept away from the server, and the server's credential cannot delete them. | Must |
+| FR-BKP-003 | Encrypted for the operator | The database backup is encrypted before it leaves the server, with a key that the server cannot decrypt with. | Must |
+| FR-BKP-004 | Restore to a moment | One command restores the platform on the same or a new server, to the latest state or to a chosen moment, and keeps the database it replaces. | Must |
+| FR-BKP-005 | A restore respects its users | An account that its owner deleted after the restored moment is deleted again before the platform serves anybody, and every session from before the restore ends. | Must |
+| FR-BKP-006 | A restore is tested | The pipeline loses a server and restores it for every change. | Must |
 
 ### Autoscaling and Redundancy
 
@@ -244,6 +260,8 @@ orchestrator's proposal; the owner may adjust them. All are judged on the refere
 | NFR-ASC-005 | Performance | Sustained high load: HTTP p99 drift over the hold, and scale events after the first 10 minutes. **Profile:** scaled Kubernetes (ADR-0021). | < 25%; ≤ 1 per 10 min (`sustained-high`) | Should |
 | NFR-ASC-006 | Scalability | The scaled `ramp-to-break` ceiling is at least the single-instance ceiling measured by `IMP-M18-07`. **Profile:** scaled Kubernetes (ADR-0021). | ≥ that ceiling | Should |
 | NFR-ASC-007 | Availability | Failover: after an unannounced kill of one Platform or one Game Host replica, every game in progress continues (NFR-ASC-002 holds) and every affected player is back in their room. **Profile:** scaled Kubernetes (ADR-0021). | ≤ 30 s (NFR-REL-002; `failover`) | Must |
+| NFR-BKP-001 | Recoverability | Data lost with the server. **Profile:** single instance (ADR-0021). | ≤ 5 min of database changes plus their upload; ≤ 1 min of game files and account deletions | Must |
+| NFR-BKP-002 | Recoverability | From a prepared server to a platform that serves players again, for a database of up to 1 GB. **Profile:** single instance (ADR-0021). | ≤ 15 min | Should |
 
 ---
 

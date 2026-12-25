@@ -105,6 +105,7 @@ application's database password, the Redis password and the store's credential p
 
 - Automated deployment. The infrastructure code for one provider exists as OpenTofu templates that have never been applied, for one server
   with Docker Compose and not for this chart ([ADR-0024](../../decisions/0024-single-server-on-ovhcloud.md), `turnbase-platform/deploy/tofu/`).
-- Backups. History is the first data worth keeping ([`local-environment.md`](local-environment.md) §10 OQ-002).
+- Backups in this chart. With a managed PostgreSQL, switch on its recovery to a point in time, and versioning on the store of game files. The
+  backup that TurnBase brings is for the single server ([`backup-and-restore.md`](backup-and-restore.md)).
 - NetworkPolicies, and placing the Game Host on machines of its own (`IMP-M22-05`).
 - TLS between the platform, the Game Host and the databases the chart runs itself.

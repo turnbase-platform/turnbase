@@ -27,7 +27,6 @@ Paths are relative to `docs/specs/`. A new open question gets a row here in the 
 | `platform/data-model-catalog.md` §7 OQ-001 a rejected re-approval leaves a game stuck | (a) a *pending version* row distinct from the active one; (b) let a rejection reactivate the previous `SUPERSEDED` version; (c) refuse upload of a community game while a review is open | (a). It is the only one that keeps the catalog entry live while a patch is reviewed. Must be decided before community uploads open (ADR-0023, `IMP-M22-08`). |
 | `platform/data-model-catalog.md` §7 OQ-003 owner cannot see "pending review" | (a) add a requirement: the owner's game view shows the open review and the submit action answers a domain error; (b) leave the raw unique violation | (a). The read is one `EXISTS` over the partial index. |
 | `game-frontend/game-asset-serving.md` §12 OQ-001 fullscreen | (a) `allow="fullscreen"` on the game iframe; (b) keep `allow=""` | (b) until a game asks; (a) is safe (user-gesture gated) and one attribute. |
-| `deployment/local-environment.md` §10 OQ-002 no backup for the local Postgres volume | (a) state that losing the volume is acceptable locally; (b) a documented `pg_dump` target | (a) for local, and move the question to M22 (cloud) where history is real data. |
 
 ## Backlog
 

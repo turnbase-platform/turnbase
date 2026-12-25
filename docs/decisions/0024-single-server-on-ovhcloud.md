@@ -43,8 +43,8 @@ need two registrable domains (ADR-0007).
 - **The games share a machine with the database.** An escape from the sandbox reaches everything. That is accepted for official games and
   invited people only; `IMP-M22-05` measures separate machines, and no public upload opens before `IMP-M22-08`.
 - **One server is one point of failure.** A restart interrupts games, which resume by room recovery (ADR-0008). A lost server
-  means restoring a backup, and there is no backup job yet.
+  means restoring a backup, which loses about five minutes ([ADR-0025](0025-continuous-encrypted-backups.md)).
 - **What the checks do not prove:** that OVHcloud accepts the order, the plan names and the permissions. A mock answers in the tests. The first
   apply is the first real evidence.
-- **Still to build when the owner resumes the deployment:** the server's setup, a Compose file fit for the internet, the deployment command,
-  the backup job, and a tested restore.
+- **Still to build when the owner resumes the deployment:** the server's setup, a Compose file fit for the internet, and the deployment command.
+  The backup job and a tested restore followed on 2026-12-25 (ADR-0025).

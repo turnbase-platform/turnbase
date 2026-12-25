@@ -28,14 +28,19 @@ belongs in version control and in a `ConfigMap`, and nothing here ever does.
 | Admin Basic-auth credentials | Platform Monolith | Restart | `.env` |
 | Grafana admin password | Grafana | Restart | `.env` |
 | Alert webhook URL (`TURNBASE_ALERT_WEBHOOK_URL`) | Alertmanager | Replace the URL | `.env`, absent by default |
+| Backup store access key + secret (`TURNBASE_BACKUP_S3_*`) | PostgreSQL's archiving and the backup process, only with the backup files | Yes (second key pair, then retire) | `.env` |
+| Backup **private** key (`private.asc`) | **The operator only.** No service, no server, no pipeline | Yes, but the old one is needed as long as its backups exist | made by `make backup-key` into `.secrets/`, then a password manager |
 
-Eleven secrets, one of which rotates on a schedule. The rest rotate when something has gone wrong,
+Thirteen secrets, one of which rotates on a schedule. The rest rotate when something has gone wrong,
 which is why only the first gets a mechanism and the others get a procedure.
 
 **A Slack or email webhook URL is a bearer credential**, not a configuration value: anyone holding it
 can post into the channel. It is in this table rather than in `local-environment.md` §7 for that
 reason, and it is absent by default — see [`observability.md`](observability.md) §6, which states what
 still works when it is unset.
+
+**The backup's private key is the one secret that must not be where it is used.** Whoever holds it and a copy of the store reads every
+backup, and whoever loses it reads none ([`backup-and-restore.md`](backup-and-restore.md) §3).
 
 **The OAuth client secret is absent by default and the platform starts anyway.** `FR-AUTH-007`'s
 Google login is unavailable without it, and the login page hides the button rather than offering one

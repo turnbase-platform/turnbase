@@ -3,7 +3,7 @@
 The wiring between the four observability containers of
 [`local-environment.md`](local-environment.md) §1 and the requirements that name them.
 `../../requirements/platform-operations.md` owns **what** must be observable — FR-OBS-001…005,
-FR-MET-001…007, FR-TRACE-001…004, FR-ALERT-001…011, CON-003…006. This document owns **how**.
+FR-MET-001…007, FR-TRACE-001…004, FR-ALERT-001…012, CON-003…006. This document owns **how**.
 
 Closes review blocker **IR-04**: Prometheus, Grafana, Loki and Tempo were listed containers with
 nothing between them and the requirement text, and all ten `FR-MET-*`/`FR-TRACE-*` requirements were
@@ -22,7 +22,7 @@ alerts evaluating — not as a minimum that happens to satisfy the words.
 | **Metrics** | Micrometer in each JVM | Prometheus **scrapes** `/actuator/prometheus` on the management port | Prometheus | FR-MET-001…007, CON-003 |
 | **Logs** | Logback JSON encoder → stdout | Promtail tails the container log files and **pushes** | Loki | FR-OBS-001…005, CON-004 |
 | **Traces** | OpenTelemetry Java agent | OTLP/gRPC **push** to `tempo:4317` | Tempo | FR-TRACE-001…004, CON-005 |
-| **Alerts** | Prometheus rule evaluation | Alertmanager | — | FR-ALERT-001…011 |
+| **Alerts** | Prometheus rule evaluation | Alertmanager | — | FR-ALERT-001…012 |
 | **Dashboards** | — | Grafana queries all three | Grafana | CON-006, NFR-OBS-001 |
 
 **Metrics are pulled and the other two are pushed**, and that asymmetry is not an accident of tooling.
@@ -61,6 +61,9 @@ scrape_configs:
     static_configs: [{ targets: ['postgres-exporter:9187'] }]
   - job_name: redis-exporter
     static_configs: [{ targets: ['redis-exporter:9121'] }]
+  - job_name: backup                # found by name, so there is no target, and no alert, without the backup files
+    metrics_path: /metrics.txt
+    dns_sd_configs: [{ names: ['backup'], type: A, port: 9188 }]
 ```
 
 Under Kubernetes the Helm chart's Prometheus uses the same jobs, paths and ports, and finds every pod of the platform and the Game Host through the headless
@@ -389,6 +392,10 @@ an alert has no page or a page has no alert.
 | `GameHitItsLimits` (warning; names game and version) | the same for `limit-exceeded` and `heap-full` | — | `platform-architecture.md` FR-OBS-005 |
 | `GamesHanging` (warning) | `turnbase_sandbox_closed_total{reason="TIMEOUT"}` rose in 5m. `SLOW_LIMIT` needs no alert of its own: it happens only while other rooms hang, and those end as `TIMEOUT` | — | `platform-architecture.md` FR-OBS-005 |
 | `SandboxesNotWatched` (critical) | `turnbase_sandbox_watched == 0`: the launcher does not answer, so a forbidden call would raise no alert | 1m | `platform-architecture.md` FR-OBS-005 |
+| `BackupTooOld` (critical; names the part) | the last good copy is older than 26 h (database), 30 min (game files, deletions) | 10m | FR-ALERT-012 |
+| `WalArchivingStuck` (critical) | the oldest change not handed over > 600 s | 2m | FR-ALERT-012 |
+| `BackupChainBroken` (critical) | a change between the oldest useful copy and now is missing from the store | — | FR-ALERT-012 |
+| `BackupsNotWatched` (critical) | PostgreSQL archives (`archive_timeout` > 0) and the backup process is no target | 5m | FR-ALERT-012 |
 
 "Or is new" matters: a game's first death creates its series at 1, and `increase()` sees nothing in that.
 

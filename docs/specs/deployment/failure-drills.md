@@ -72,4 +72,4 @@ No earlier move was lost in any drill.
 - A Game Host that freezes with its connections open is not drilled. A call to it ends at the 35 s deadline
   ([orchestration-gamehost-protocol.md](../internal-grpc/orchestration-gamehost-protocol.md)).
 - There is one PostgreSQL and one Redis. While either is away, no room can be created or joined.
-- The loss of their data is not drilled here.
+- The loss of their data has a test of its own: [backup-and-restore.md](backup-and-restore.md) §5.

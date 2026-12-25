@@ -32,6 +32,7 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 | [0022](0022-distribution-on-github.md) | Distribution on GitHub only: public coordinates `io.github.turnbase-platform` and `@turnbase-platform/gdk`, Pages Maven repositories, release-asset FE GDK | Accepted |
 | [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox | Accepted |
 | [0024](0024-single-server-on-ovhcloud.md) | The first hosted deployment is one server at OVHcloud, described in OpenTofu | Accepted; deployment postponed |
+| [0025](0025-continuous-encrypted-backups.md) | Continuous, encrypted backups that the server can neither delete nor read | Accepted |
 
 ## Provenance
 

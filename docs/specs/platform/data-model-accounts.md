@@ -280,7 +280,7 @@ CREATE TABLE user_session (
   issued_at       timestamptz NOT NULL DEFAULT now(),
   expires_at      timestamptz NOT NULL,
   revoked_at      timestamptz NULL,
-  revoked_reason  text        NULL,   -- DISPLACED | LOGOUT | ACCOUNT_DELETED | GUEST_EXPIRED | KEY_ROTATED
+  revoked_reason  text        NULL,   -- DISPLACED | LOGOUT | ACCOUNT_DELETED | GUEST_EXPIRED | KEY_ROTATED | RESTORED
   key_id          text        NOT NULL,
   user_agent_hash text        NULL
 );
@@ -316,6 +316,9 @@ Redis restart would resurrect every displaced session.
 exactly the sessions it invalidates rather than all of them
 ([`../deployment/secrets-and-configuration.md`](../deployment/secrets-and-configuration.md) §3.3).
 `revoked_reason = 'KEY_ROTATED'` is the resulting reason.
+
+**`RESTORED`** ends every session after the database was restored from a backup: the restored table has forgotten the
+revocations made since ([`../deployment/backup-and-restore.md`](../deployment/backup-and-restore.md) §4).
 
 **Session revocation must reach live connections.** WebSocket and SSE connections authenticate once,
 at handshake, and then persist; revoking the row does nothing to a socket already open. The closing
