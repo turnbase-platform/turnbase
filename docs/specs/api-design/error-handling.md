@@ -51,7 +51,7 @@ This automatically wraps standard Spring MVC exceptions (`MethodNotAllowedExcept
 | `business-rule-violation` | `.../errors/business-rule-violation` | 422 | Domain rule failures (e.g. version not strictly higher, bundle validation errors) |
 | `rate-limit-exceeded` | `.../errors/rate-limit-exceeded` | 429 | Too many requests — see [rate-limiting.md](rate-limiting.md) |
 | `internal-error` | `.../errors/internal-error` | 500 | Unexpected server failures |
-| `service-unavailable` | `.../errors/service-unavailable` | 503 | Transient upstream failure |
+| `service-unavailable` | `.../errors/service-unavailable` | 503 | PostgreSQL or Redis could not be reached in time. Carries `Retry-After`. Never a `401`: a session that cannot be looked up is not an invalid one |
 | `room-unavailable-retry` | `.../errors/room-unavailable-retry` | 503 | The room's owning instance could not be reached; the caller must back off and re-run the join flow. Carries a `retryAfterMs` extension alongside `Retry-After`. Deliberately distinct from `service-unavailable` and named to match the STOMP error code of the same condition — see [room-rest-api.md](room-rest-api.md) §7 |
 
 ### WebSocket errors are not Problem Details
@@ -82,6 +82,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // NotFoundException subclasses     → 404 not-found
     // ConflictException subclasses     → 409 conflict
     // BusinessRuleException subclasses → 422 business-rule-violation
+    // PostgreSQL or Redis away (Outages) → 503 service-unavailable, Retry-After
     // Catch-all Exception              → 500 internal-error (stack trace logged, never in response)
 }
 ```

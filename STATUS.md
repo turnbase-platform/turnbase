@@ -1,12 +1,13 @@
 ## Last Session Summary
 
-**Date:** 2026-12-24 (session 309): **`IMP-M22-16` and `IMP-M22-17` done: "See it", the first step of the resilience programme.**
+**Date:** 2026-12-25 (session 310): **`IMP-M22-18` and `IMP-M22-19` done: "Break it", the second step of the resilience programme.**
 
-- **Alerts:** seven new ones: `GameSessionFailureRate`, `ReconciliationRepairsPersist`, `TeardownOwed`, `ServiceDown`, `GameStartsFailing`, `PostgresDown`, `RedisDown`. Every alert links to a runbook page in `turnbase-platform/deploy/runbooks/`, and CI fails for an alert without a page.
-- **Dashboards:** reliability (where to look first), room lifecycle, Redis by concern, PostgreSQL with its slowest queries. Compose and the chart use the same files. PostgreSQL and Redis have exporters, only with the monitoring on.
-- **Tried for real:** PostgreSQL, Redis and the Game Host were each stopped on the local stack. Only the right alert fired, after 51 to 75 s, and it cleared.
-- **The drills found two faults, fixed:** Prometheus evaluated rules once a minute, so alerts came up to a minute late; and a scrape of the platform waited for Redis, so with Redis down the platform looked down too.
-- **They also found a worse one, open:** the first point under *Break it* below.
+- **Failure drills:** `node scripts/failure-drills.mjs` breaks PostgreSQL, Redis, the object storage, the Game Host, its sandbox launcher and the platform, one at a time during a game. All nine pass. Results before and after: [`failure-drills.md`](docs/specs/deployment/failure-drills.md).
+- **A Redis outage no longer needs an operator.** A platform that lost its lease ends its own process and is started again. The Compose services have a restart policy, so a stack left running also comes back with Docker.
+- **An outage is said in seconds:** `503` after 3 to 5 s, no longer `401`, `500` or a minute of silence. Moves, state requests, room commands and chat get an error answer.
+- **Also found and fixed:** one player's simultaneous creates or joins left them in several rooms; a hanging database raised the alert of its monitor instead of its own; one outage sent two alerts.
+- **Checked:** the drills, the outage drills with alerts, `recovery-test.mjs` (graceful and killed), and the full tests of the platform, the Game Host and the frontend (62 browser tests included).
+- **One red run that is not ours:** CodeQL on the frontend's `f8f2ce5` failed in the job that scans workflow files, on a `Not Found` from GitHub's own API, and GitHub refuses a rerun. Those files did not change; the TypeScript scan passed. The next push runs it again.
 
 ## Current State
 
@@ -19,13 +20,8 @@
 
 - **Nothing in M22 can go on without the cloud.** `IMP-M22-05` and `IMP-M22-08` are the open items.
 - **Postponed by the owner, do not start:** the deployment. It still lacks the server's setup, a Compose file fit for the internet, a deployment command, the backup job and a tested restore. `IMP-M22-05` waits for it, and `IMP-M22-08` for `IMP-M22-05`.
-- **Agreed with the owner: the resilience programme.** 1 *See it* is done. **Next: 2 *Break it*** (repeatable failure drills, and fixing what they find), then 3 *Restore it* (backups and a tested restore, locally), 4 *Scale it* (shorter database use in room create and join, an ADR on the later steps), 5 *Show it* (results, limits and incident reports; the stale README).
-- **What *Break it* starts with, found in session 309:**
-  1. **A Redis outage of more than 10 s stops a Compose setup until someone restarts the platform.** The platform gives up its rooms and reports itself broken, as designed (`RoomOwnershipService.selfEvictInstance`), and expects a restart. Kubernetes restarts it; Compose does not act on an unhealthy container, and the platform's service has no restart policy. No room can be joined, the Game Host cannot be started, and every alert clears. The runbook `RedisDown` has the manual step.
-  2. A Redis command waits 60 s (the client's default, never set), so requests hang while Redis is down.
-  3. `/actuator/health/readiness` says `UP` without Redis, while `local-environment.md` §3 says it reports PostgreSQL, Redis and MinIO.
-  4. The reconciliation job reports a Redis timeout as `database_unavailable`.
-  5. No test stops PostgreSQL or Redis, and no metric counts the games moved off a dead Game Host.
+- **Agreed with the owner: the resilience programme.** 1 *See it* and 2 *Break it* are done. **Next: 3 *Restore it*** (automatic backups and a tested restore, locally), then 4 *Scale it* (shorter database use in room create and join, measured before and after; an ADR on the later steps), 5 *Show it* (results, limits and incident reports; the stale README).
+- **Left over from *Break it*:** the first errors after a platform start are missing from the error rate and the 15-day tile (`observability.md` §6); a Game Host that freezes with its connections open is not drilled.
 - Then Phase C (`docs/specs/backlog.md` *Load-test findings*).
 
 [`conventions.md`](docs/implementation/conventions.md) applies to every item and is not repeated in read-lists.

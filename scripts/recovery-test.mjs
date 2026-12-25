@@ -13,25 +13,13 @@
 // Usage (repo root):  node scripts/recovery-test.mjs [--kill] [--keep]
 //   --kill  stop with SIGKILL (crash path) instead of SIGTERM (graceful drain)
 //   --keep  leave the stack running afterwards (default: down -v)
-// Needs Docker, Node 22, turnbase-game-tictactoe/node_modules/ws, the three :dev images, and
+// Needs Docker, Node 22, turnbase-game-tictactoe/node_modules/ws, the :dev images, and
 // target/seed-bundles (scripts/seed-bundles.sh). Port 8080 and 8081/8082 must be free.
-import { createRequire } from "node:module";
-import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { request as httpRequest } from "node:http";
-import { existsSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(resolve(ROOT, "turnbase-game-tictactoe/package.json"));
-const WebSocket = require("ws");
+import { TIC_TAC_TOE, api, connect, cookieOf, login, move, sleep, startedGame, sync, until } from "./lib/players.mjs";
+import { check, finish, log, stack, withEnvFile } from "./lib/stack.mjs";
 
 const KILL = process.argv.includes("--kill");
 const KEEP = process.argv.includes("--keep");
-const GAME = "2cc66e36-52e6-4144-9a10-09d09c982ce4"; // Tic-Tac-Toe
-const HOST = "turnbase.localhost:8080";
-const BASE = "http://127.0.0.1:8080";
 
 // Timings (seconds). Down time must exceed the grace period, the 35 s dispatch deadline and the 10 s lease TTL.
 // Grace (30 s) is shorter than the outage (40 s), which is longer than the 35 s dispatch deadline and the 10 s lease
@@ -43,135 +31,15 @@ const DOWN = 40;
 process.env.RECOVERY_GRACE = String(GRACE);
 const RECONCILE = 10;
 
-const COMPOSE_DIR = resolve(ROOT, "turnbase-platform/deploy/compose");
-const OVERRIDE = resolve(ROOT, "scripts/recovery-compose.override.yml");
-const ENV_FILE = resolve(COMPOSE_DIR, ".env");
-const COMPOSE = ["compose", "-f", resolve(COMPOSE_DIR, "docker-compose.yml"), "-f", OVERRIDE];
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const log = (m) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
-const failures = [];
-const check = (ok, what, detail = "") => {
-  log(`${ok ? "PASS" : "FAIL"}  ${what}${detail ? "  (" + detail + ")" : ""}`);
-  if (!ok) failures.push(what);
-};
-const dc = (...args) => execFileSync("docker", [...COMPOSE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-const redis = (...a) =>
-  dc("exec", "-T", "redis", "sh", "-c", `REDISCLI_AUTH="$TURNBASE_REDIS_PASSWORD" redis-cli ${a.map((x) => `'${x}'`).join(" ")}`).trim();
-const sql = (q) => dc("exec", "-T", "postgres", "sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" psql -At -U turnbase_owner -d turnbase -c "${q}"`).trim();
-
-function api(actor, method, path, body) {
-  // node:http, not fetch: fetch will not send a Host header of our choosing, and the platform origin is routed by it.
-  return new Promise((resolveA, rejectA) => {
-    const data = body ? JSON.stringify(body) : undefined;
-    const req = httpRequest(BASE + path, {
-      method,
-      headers: { Host: HOST, ...(actor.cookie ? { Cookie: actor.cookie } : {}), ...(data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}) },
-    }, (res) => {
-      let t = "";
-      res.on("data", (d) => (t += d));
-      res.on("end", () => {
-        let json = null;
-        try { json = t ? JSON.parse(t) : null; } catch { /* not JSON */ }
-        resolveA({ status: res.statusCode, json, res });
-      });
-    });
-    req.on("error", rejectA);
-    req.end(data);
-  });
-}
-const cookieOf = (res) => (res.headers["set-cookie"] ?? []).map((c) => c.split(";")[0]).join("; ");
-async function login(name) {
-  // The local seeder runs after readiness; a login before it has created the user is refused. Retry briefly.
-  for (let i = 0; ; i++) {
-    const a = { name };
-    const r = await api(a, "POST", "/api/auth/login", { usernameOrEmail: name, password: "password" });
-    if (r.status < 300) { a.cookie = cookieOf(r.res); return a; }
-    if (i >= 30) throw new Error(`login ${name}: ${r.status}`);
-    await sleep(1000);
-  }
-}
-
-function connect(actor) {
-  return new Promise((resolveC, reject) => {
-    const ws = new WebSocket(`ws://${BASE.replace(/^https?:\/\//, "")}/ws`, { headers: { Cookie: actor.cookie, Origin: `http://${HOST}`, Host: HOST } });
-    const c = { ws, frames: [], waiters: [], closed: null };
-    ws.on("open", () => { ws.send("CONNECT\naccept-version:1.2\nheart-beat:10000,10000\n\n\0"); c.hb = setInterval(() => ws.readyState === 1 && ws.send("\n"), 4000); });
-    ws.on("error", reject);
-    ws.on("close", (code) => { clearInterval(c.hb); c.closed = code; });
-    ws.on("message", (d) => {
-      for (const raw of String(d).split("\0")) {
-        const text = raw.replace(/^\n+/, ""); if (!text) continue;
-        const [head, ...rest] = text.split("\n\n");
-        const [command] = head.split("\n");
-        let msg = null; try { msg = JSON.parse(rest.join("\n\n")); } catch { /* no body */ }
-        const f = { command, msg };
-        if (command === "CONNECTED") resolveC(c);
-        c.frames.push(f); c.waiters = c.waiters.filter((w) => !w(f));
-      }
-    });
-    c.sub = (d) => ws.send(`SUBSCRIBE\nid:${randomUUID()}\ndestination:${d}\n\n\0`);
-    c.cmd = (d, type, payload = {}) => ws.send(`SEND\ndestination:${d}\ncontent-type:application/json\n\n${JSON.stringify({ type, correlationId: randomUUID(), payload })}\0`);
-    c.wait = (pred, ms = 20000) => {
-      const hit = c.frames.find((f) => f.msg && pred(f.msg));
-      if (hit) return Promise.resolve(hit);
-      return new Promise((res, rej) => {
-        const to = setTimeout(() => rej(new Error("timeout waiting for frame")), ms);
-        c.waiters.push((f) => { if (f.msg && pred(f.msg)) { clearTimeout(to); res(f); return true; } return false; });
-      });
-    };
-  });
-}
-
-// A room with two players and a started game; returns the connected actors and the session id.
-async function startedGame(host, guest) {
-  const room = (await api(host, "POST", "/api/rooms", { gameId: GAME, visibility: "PUBLIC", spectatingEnabled: false })).json;
-  const roomId = room.roomId ?? room.room?.roomId;
-  const j = await api(guest, "POST", `/api/rooms/${roomId}/participants`, { role: "PLAYER" });
-  if (j.status !== 201) throw new Error(`${guest.name} join: ${j.status}`);
-  const [h, g] = await Promise.all([connect(host), connect(guest)]);
-  for (const x of [h, g]) { x.sub(`/topic/room.${roomId}`); x.sub("/user/queue/errors"); x.sub("/user/queue/game"); }
-  await sleep(500);
-  g.cmd(`/app/room.${roomId}.member`, "TOGGLE_READY", { ready: true });
-  await h.wait((m) => m.type === "READINESS_CHANGED");
-  h.cmd(`/app/room.${roomId}.host`, "START_GAME");
-  const sid = (await h.wait((m) => m.type === "GAME_STARTED", 60000)).msg.payload.sessionId;
-  for (const x of [h, g]) x.sub(`/topic/game.${sid}`);
-  await sleep(500);
-  return { roomId, sid, h, g };
-}
-async function sync(x, sid) {
-  x.frames = x.frames.filter((f) => f.msg?.type !== "GAME_SYNC");
-  x.cmd(`/app/game.${sid}.sync`, "REQUEST_GAME_SYNC");
-  return (await x.wait((m) => m.type === "GAME_SYNC")).msg.payload.view;
-}
-async function move(x, other, sid, cell) {
-  x.cmd(`/app/game.${sid}.action`, "SUBMIT_ACTION", { cell });
-  await other.wait((m) => m.type === "GAME_EVENT" && m.payload?.type === "move" && m.payload.cell === cell && m.sessionId === sid);
-}
-
-async function until(what, fn, ms, every = 1000) {
-  const end = Date.now() + ms;
-  let last;
-  while (Date.now() < end) { last = await fn(); if (last) return last; await sleep(every); }
-  return null;
-}
+const { dc, redis, sql } = stack("turnbase-recovery", ["docker-compose.yml", new URL("recovery-compose.override.yml", import.meta.url).pathname]);
 const roomRow = (id) => sql(`SELECT state||'|'||coalesce(closed_reason,'')||'|'||owner_epoch||'|'||coalesce(owner_instance_id,'') FROM room WHERE room_id='${id}'`).split("|");
 
 async function main() {
-  const createdEnv = !existsSync(ENV_FILE);
-  if (createdEnv) {
-    writeFileSync(ENV_FILE, [
-      "TURNBASE_DB_OWNER_PASSWORD=rec-owner-pw", "TURNBASE_DB_APP_PASSWORD=rec-app-pw", "TURNBASE_DB_MONITOR_PASSWORD=rec-monitor-pw", "TURNBASE_REDIS_PASSWORD=rec-redis-pw",
-      "MINIO_ROOT_USER=rec-minio", "MINIO_ROOT_PASSWORD=rec-minio-pw1", "TURNBASE_ARTIFACT_STORE_ACCESS_KEY=rec-app",
-      "TURNBASE_ARTIFACT_STORE_SECRET_KEY=rec-app-secret", "TURNBASE_ADMIN_USERNAME=rec-admin", "TURNBASE_ADMIN_PASSWORD=rec-admin-pw", "",
-    ].join("\n"));
-  }
   try {
     log("down -v (clean start), then up");
     dc("down", "-v");
     dc("up", "-d", "--wait", "--wait-timeout", "300");
-    await until("host registered", () => Number(redis("scard", "hosts")) >= 1, 90000);
+    await until(() => Number(redis("scard", "hosts")) >= 1, 90000);
 
     const extra = [];
     // ---- before the stop ----
@@ -182,7 +50,7 @@ async function main() {
 
     const G = await startedGame(alice, bob);
     const A = await startedGame(carol, dave);
-    const lobbyRoom = (await api(guest, "POST", "/api/rooms", { gameId: GAME, visibility: "PUBLIC", spectatingEnabled: false })).json;
+    const lobbyRoom = (await api(guest, "POST", "/api/rooms", { gameId: TIC_TAC_TOE, visibility: "PUBLIC", spectatingEnabled: false })).json;
     const lobbyId = lobbyRoom.roomId ?? lobbyRoom.room?.roomId;
     const lobbySock = await connect(guest);
     lobbySock.sub(`/topic/room.${lobbyId}`);
@@ -211,14 +79,14 @@ async function main() {
     check(true, "stack restarted, every service healthy");
 
     // ---- after the start ----
-    const hostUp = await until("host registered", () => Number(redis("scard", "hosts")) >= 1, 90000);
+    const hostUp = await until(() => Number(redis("scard", "hosts")) >= 1, 90000);
     check(!!hostUp, "Game Host registered again");
 
     const leases = redis("keys", "pod:*:alive").split("\n").filter(Boolean);
     check(leases.length === 1 && leases[0] !== podBefore, "exactly one liveness lease, and it is a new incarnation", leases.join(","));
 
     // Adoption (ADR-0008): the new instance claims the released rooms within one reconciliation interval.
-    const adopted = await until("G and A adopted", () => {
+    const adopted = await until(() => {
       const g = roomRow(G.roomId), a = roomRow(A.roomId);
       return Number(g[2]) > epochBefore.G && Number(a[2]) > epochBefore.A ? { g, a } : null;
     }, (RECONCILE + 30) * 1000);
@@ -248,10 +116,10 @@ async function main() {
     }
 
     // A: nobody returns. Grace restarted at adoption; closes after it plus a sweep.
-    const closed = await until("A closed", () => roomRow(A.roomId)[0] === "CLOSED" && roomRow(A.roomId), (GRACE + RECONCILE + 40) * 1000);
+    const closed = await until(() => roomRow(A.roomId)[0] === "CLOSED" && roomRow(A.roomId), (GRACE + RECONCILE + 40) * 1000);
     check(!!closed, "A (nobody returned) closed once grace, counted from adoption, elapsed", closed ? closed.join("|") : roomRow(A.roomId).join("|"));
     check(closed?.[1] === "GRACE_EXPIRED_NO_HUMAN", "A closed_reason = GRACE_EXPIRED_NO_HUMAN", closed?.[1]);
-    const keysGone = await until("A session keys gone", () => redis("exists", `session:${A.sid}`) === "0" && redis("exists", `queue:${A.sid}`) === "0", 60000);
+    const keysGone = await until(() => redis("exists", `session:${A.sid}`) === "0" && redis("exists", `queue:${A.sid}`) === "0", 60000);
     check(!!keysGone, "A session record and queue torn down (ADR-0010)");
     check(redis("exists", `room:${A.roomId}:pod`) === "0", "A ownership keys deleted at closure");
 
@@ -265,9 +133,6 @@ async function main() {
     for (const x of [G.h, G.g, A.h, A.g, lobbySock, ...extra]) try { x.ws.close(); } catch { /* already closed */ }
   } finally {
     if (!KEEP) { try { dc("down", "-v"); } catch { /* nothing to stop */ } }
-    if (createdEnv) rmSync(ENV_FILE, { force: true });
   }
-  if (failures.length) { console.error(`\nFAILED (${failures.length}): ${failures.join("; ")}`); process.exit(1); }
-  console.log(`\nRECOVERY TEST PASSED (${KILL ? "kill" : "graceful"} stop)`);
 }
-main().catch((e) => { console.error("ERROR: " + (e?.stack ?? e)); process.exit(2); });
+withEnvFile(main).then(() => finish(`RECOVERY TEST (${KILL ? "kill" : "graceful"} stop)`)).catch((e) => { console.error("ERROR: " + (e?.stack ?? e)); process.exit(2); });

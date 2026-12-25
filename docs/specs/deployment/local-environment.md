@@ -193,8 +193,13 @@ RDB snapshot" to "the last second", for one line of configuration.
 
 ### The monolith's readiness must not depend on the Game Host
 
-`/actuator/health/readiness` on `8081` reports Postgres, Redis and MinIO. It deliberately does
-**not** report the Game Host. If it did, a Game Host restart would fail the monolith's readiness
+`/actuator/health/readiness` on `8081` says whether this instance has started and is not draining. It
+reports no dependency at all; `/actuator/health` shows PostgreSQL, Redis and MinIO. Every instance uses the
+same three, so taking an instance out of the ingress because one of them is away would take all of them
+out, and a player would get a bare `502` instead of the platform's own `503 service-unavailable`
+([`error-handling.md`](../api-design/error-handling.md)).
+
+Above all it does **not** report the Game Host. If it did, a Game Host restart would fail the monolith's readiness
 probe, remove it from the ingress endpoint set, and drop every WebSocket connection on the
 platform — including every room in Lobby, every chat channel, and every player whose game is not
 even running. A Game Host outage must degrade *starting a game*, and nothing else.
@@ -237,6 +242,14 @@ tell clients to reconnect → release every owned room → exit.
 | `spring.lifecycle.timeout-per-shutdown-phase` | `30s` | Upper bound on the drain |
 | `preStop` hook | `sleep 5` | Endpoint removal propagates to the ingress *asynchronously*; without the pause, connections arrive at a pod that has already begun releasing rooms |
 | `terminationGracePeriodSeconds` | `60` | Must exceed `preStop` + drain + release, with margin. If it does not, Kubernetes `SIGKILL`s mid-release and the deploy degrades to the crash path — a lease wait plus a grace-period scare for every player, which is exactly what FR-DEPLOY-001 exists to avoid |
+
+### A process that ends is started again
+
+Every long-running service has `restart: unless-stopped` in Compose, which Kubernetes does by itself. The
+platform relies on it: an instance that lost its liveness lease gives up its rooms and ends its own process
+(`room-lifecycle.md` §1.5 layer 3). Compose does not act on a container that is merely unhealthy. A side
+effect on a developer's machine: a stack that was running when Docker stopped is running again when Docker
+starts. `docker compose stop` or `down` ends that.
 
 ### Deployment strategy
 
@@ -579,7 +592,6 @@ Durations use ISO-8601 or Spring's shorthand (`60s`, `30m`, `7d`). Sizes use `KB
 | `turnbase.room.spectator-capacity` | `8` | `TURNBASE_ROOM_SPECTATOR_CAPACITY` | `game-rooms.md` NFR-SPEC-001 |
 | `turnbase.room.lease.ttl` | `10s` | `TURNBASE_ROOM_LEASE_TTL` | room-lifecycle §1.1 |
 | `turnbase.room.lease.renew-interval` | `3s` | `TURNBASE_ROOM_LEASE_RENEW_INTERVAL` | room-lifecycle §1.1 |
-| `turnbase.room.lease.self-evict-after` | `6s` | `TURNBASE_ROOM_LEASE_SELF_EVICT_AFTER` | room-lifecycle §1.5 layer 3 |
 
 **`spectator-capacity` is a platform limit, and deliberately the only capacity in this table.**
 NFR-SPEC-001 says hosts have no control over it, so it is not a room column and not a create-request
@@ -595,9 +607,9 @@ value, not a stored one** — lowering the property does not evict anybody, so a
 capacity until spectators leave. That is the intended behaviour: the alternative is disconnecting
 people mid-game to satisfy a config change.
 
-The three lease values are a **set**, not three independent knobs. `renew-interval ≪ ttl` (so a single
-missed renewal is survivable) and `self-evict-after < ttl` with a guard band (so an instance stops
-acting before its lease can have lapsed) are the relationships that must hold; `room-lifecycle.md`
+The two lease values are a **set**, not two independent knobs. `renew-interval ≪ ttl` (so a single
+missed renewal is survivable) is the relationship that must hold. An instance whose lease lapsed learns it
+from its next renewal, and until then the epoch fence stops its writes (room-lifecycle §1.5); `room-lifecycle.md`
 OQ-001 records that the absolute values are reasoned rather than measured. Changing one without the
 others is how this design breaks.
 
@@ -739,7 +751,6 @@ asserts the difference at startup and refuses to boot if it does not hold.
 | `turnbase.gamehost.handler-timeout` | `5s` | `TURNBASE_GAMEHOST_HANDLER_TIMEOUT` | FR-CTX-008 (`game-host-internals.md` §12) |
 | `turnbase.gamehost.drain-period` | `30s` | `TURNBASE_GAMEHOST_DRAIN_PERIOD` | `IMP-M18-13`: after `SIGTERM` the host announces `draining` on its next heartbeat and keeps serving its sessions for up to this long (less when it holds none), then deregisters; the gRPC server stops after. Must fit in the pod's `terminationGracePeriodSeconds` (90 s) with the gRPC server's own wait |
 | `turnbase.gamehost.context-idle-eviction` | `5m` | `TURNBASE_GAMEHOST_CONTEXT_IDLE_EVICTION` | FR-CTX-009 |
-| `turnbase.gamehost.redis-unavailable-window` | `60s` | `TURNBASE_GAMEHOST_REDIS_UNAVAILABLE_WINDOW` | game-host-internals §9.4 |
 | `turnbase.gamehost.retry-limit` | `3` | `TURNBASE_GAMEHOST_RETRY_LIMIT` | FR-FAIL-003 |
 | `turnbase.gamehost.grpc.max-message-size` | `32MB` | `TURNBASE_GAMEHOST_GRPC_MAX_MESSAGE_SIZE` | protocol doc |
 | `turnbase.gamehost.advertised-address` | *(absent)* | `TURNBASE_GAMEHOST_ADVERTISED_ADDRESS` | what `RegisterRequest.address` carries. Four-step resolution: a value containing `:` verbatim; otherwise the value plus `:` and `grpc.port`; blank or absent, the local host name plus the port; `localhost:` plus the port if the host name does not resolve. The chart sets it from the pod IP. An IPv6 literal must be bracketed with its port (`[fd00::1]:9090`); a bare one is unsupported. `orchestration-gamehost-protocol.md` *Addressing the Game Host pods* |
@@ -825,7 +836,11 @@ live owner), so at two or more replicas a client retries it and the round-robin 
 | `spring.datasource.url` | `jdbc:postgresql://postgres:5432/turnbase` | `SPRING_DATASOURCE_URL` |
 | `spring.datasource.username` | `turnbase_app` | `SPRING_DATASOURCE_USERNAME` |
 | `spring.datasource.hikari.maximum-pool-size` | `10` — explicit in `application.yml`, never Hikari's library default; `FR-DBQ-006` governs the value; chosen by measurement (`IMP-M17-04`, [report](../../../loadtest/reports/2026-10-23-m17-pool-sizing.md)): `parallelism` at 5, 10 and 20 connections, ceiling 64 pairs for all three, peak 1,452, 1,755 and 1,714 moves/s, so 20 ties 10 within 5% and the smallest tied pool, 10, stays; chart value `platform.db.poolMaxSize` | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` |
+| `spring.datasource.hikari.connection-timeout`, `.validation-timeout` | `5000`, `2000` ms: how long a request waits for a free connection, and how long a pooled one has to prove it is alive | `SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT`, `…_VALIDATION_TIMEOUT` |
+| `spring.datasource.hikari.data-source-properties` | `connectTimeout` 5 s, `socketTimeout` 30 s, `tcpKeepAlive`: a PostgreSQL that is there and silent is given up, not waited for | — |
+| `spring.flyway.url`, `.user`, `.password` | the data source's: a connection of Flyway's own, because a migration may be silent for longer than the pool's 30 s | — |
 | `spring.data.redis.host` | `redis` | `SPRING_DATA_REDIS_HOST` |
+| `spring.data.redis.timeout`, `.connect-timeout` | `3s`, `2s` (the client's own default is 60 s); the Game Host has the same | `SPRING_DATA_REDIS_TIMEOUT`, `SPRING_DATA_REDIS_CONNECT_TIMEOUT` |
 | `spring.data.redis.port` | `6379` | `SPRING_DATA_REDIS_PORT` |
 | `spring.data.redis.password` | **no default** — secret, `secrets-and-configuration.md` § Redis (`TURNBASE_REDIS_PASSWORD`) | `SPRING_DATA_REDIS_PASSWORD` |
 | `spring.data.redis.username` | *(unset)* | `SPRING_DATA_REDIS_USERNAME` |
@@ -947,6 +962,12 @@ reservation in each in-progress room and close each Lobby room at once (FR-DC-00
 resolves every in-progress room after the restart. That follows the specification as written, so it is a
 property of the stop order and not a defect, but it means "restart the stack" and "restart the stack gracefully"
 differ for the players in it: stop the Platform first when games are running.
+
+### Failure drills (`IMP-M22-19`)
+
+`node scripts/failure-drills.mjs [--alerts] [drill ...]` breaks one part at a time while a game is in progress,
+puts only that part back, and checks that everything recovers by itself. What each drill does and what the last
+run measured is in [failure-drills.md](failure-drills.md).
 
 ---
 

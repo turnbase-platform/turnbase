@@ -128,6 +128,8 @@ In this order, all in one transaction, before the response is written:
 6. Claim the room (`room-lifecycle.md` §1.2). A newly inserted room is always free, so this is the
    adopt branch and cannot redirect.
 
+The insert of step 1 also locks the creator's own `app_user` row, for the reason given in §5 FR-JOIN-007.
+
 **Steps 2 and 3 are ordered and the order is load-bearing.** FR-TEAM-012 says teams are instantiated
 *before* the host is assigned. Reversed, there is no team to assign the host to and FR-TEAM-005 has
 no defined answer.
@@ -486,6 +488,12 @@ released as part of step 5: `left_at = now()`, `leave_reason = 'LEFT'` for an oc
 `'EARLY_RELEASE'` for a voided reservation (FR-EXPIRY-004), and `lost_announced_at` left null when
 this instance does not own the old room, so its owner announces the departure on its next sweep
 (`room-lifecycle.md` §5.1 duty 2).
+
+**A player's own creates and joins run one at a time** (`IMP-M22-18`). Each takes a row lock
+(`FOR NO KEY UPDATE`) on the caller's `app_user` row, in the same statement that inserts the room or reads the
+one to join, so it costs no extra round trip. The room's lock cannot do this, because the two requests are about
+two different rooms. Without it, two requests sent at the same moment each saw "in no other room" and left the player in
+both, after which every later create or join failed.
 
 The released room is named in the response so the client can reconcile its own view:
 

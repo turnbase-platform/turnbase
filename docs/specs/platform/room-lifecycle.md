@@ -183,10 +183,14 @@ Four layers, of which only the last is a correctness bound:
    recreate the key**. Those closes are instance-initiated in the sense of §1.6 and are suppressed
    identically: self-eviction is the ungraceful sibling of a drain — the instance has lost its lease
    and is severing sockets it may no longer serve, not observing players leaving.
-   "Fatal" is realised as a restart: the instance publishes Spring's `LivenessState.BROKEN`, the
-   liveness probe fails, and Kubernetes restarts the container. The new incarnation has a new `podId`
+   "Fatal" is realised as a restart: the instance publishes Spring's `LivenessState.BROKEN` and then
+   **ends its own process** (`BrokenInstanceExit`, `IMP-M22-18`), and whatever started it starts it
+   again: Kubernetes, or the restart policy in Compose. It does not wait for a liveness probe to kill
+   it, because only Kubernetes acts on one. The new incarnation has a new `podId`
    (§1.1) and adopts the rooms through the claim path (§1.4); a process that stayed up would own
-   nothing and have no way to claim again.
+   nothing and have no way to claim again. A Redis outage longer than the TTL ends here too, but only
+   once Redis answers again: the nil reply needs a Redis to give it. So the instance restarts once,
+   after the outage, and does not crash-loop during it.
    Triggering on "N consecutive renewal failures" instead would miss the
    dangerous case entirely: an instance that stalls for longer than the TTL (a stop-the-world pause)
    loses its lease, is taken over, then resumes and its *next* renewal succeeds — resurrecting a

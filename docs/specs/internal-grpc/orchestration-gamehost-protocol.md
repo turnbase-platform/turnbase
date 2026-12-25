@@ -137,6 +137,10 @@ The Orchestration Service **pools one gRPC channel per Game Host instance** (not
 dial-per-call) to meet the <50ms routing overhead budget (NFR-PERF-003), and treats a
 channel as disposable on `UNAVAILABLE`.
 
+**A connection may take 2 s** (`GameHostChannels.CONNECT_TIMEOUT_MILLIS`). A host that is gone leaves an
+address that nothing answers at, and the client's default of 30 s kept its players waiting for that long
+(`IMP-M22-18`). The limit covers the connection only; a slow game is limited by the call's deadline.
+
 ---
 
 ## Processing semantics

@@ -150,6 +150,7 @@ FR-MET-005 also states Redis is **not** used for WebSocket pub/sub. There is del
 | Per-duty reconciliation counters | `platform-operations.md` FR-JOB-011 | FR-ALERT-006 |
 | `turnbase.game.start{outcome,reason}`, a timer from the Start button to the first view of the game | here | FR-ALERT-009 |
 | `turnbase.game.sessions.failed.total`, games given up by the retry limit | here | FR-ALERT-003 |
+| `turnbase.session.moves` (exported `turnbase_session_moves_total`), games moved off a Game Host that was lost | here | none: the game continues. *Reliability* dashboard |
 
 ### 2.4 PostgreSQL and Redis, seen from outside the platform
 
@@ -382,7 +383,7 @@ an alert has no page or a page has no alert.
 | `TeardownOwed` | `turnbase_teardown_owed_age_seconds` > 900 | — | FR-ALERT-007 |
 | `ServiceDown` (critical) | `up == 0` for any target, or the platform or the Game Host is no target at all | 1m | FR-ALERT-008 |
 | `GameStartsFailing` (critical) | failed / all starts in 10m > 0.2, and at least two failed | — | FR-ALERT-009 |
-| `PostgresDown`, `RedisDown` (critical) | `pg_up == 0`, `redis_up == 0` | 30s | FR-ALERT-010 |
+| `PostgresDown`, `RedisDown` (critical) | `pg_up == 0`, `redis_up == 0`; for PostgreSQL also a silent exporter while connections time out | 30s | FR-ALERT-010 |
 | `GameMadeForbiddenCall` (critical; names game, version and system call) | `turnbase_sandbox_died_total{reason="forbidden-syscall"}` rose in 5m, or is new | — | `platform-architecture.md` FR-OBS-005 |
 | `GameSentMalformedReply` (critical) | `turnbase_sandbox_closed_total{reason="MALFORMED_REPLY"}` rose in 5m | — | `platform-architecture.md` FR-OBS-005 |
 | `GameHitItsLimits` (warning; names game and version) | the same for `limit-exceeded` and `heap-full` | — | `platform-architecture.md` FR-OBS-005 |
@@ -397,6 +398,20 @@ before tuning either number.
 `ReconciliationRepairsPersist` has two disjuncts and the second is the important one:
 a room the sweep can *see* and cannot *fix* is the failure mode FR-JOB-008's two-strike rule can
 otherwise hide forever, because a repair that never applies never increments the repair counter.
+
+**One fault, one message.** While `PostgresDown` or `RedisDown` fires, Alertmanager mutes the alerts that only
+describe what follows from it: `HighErrorRate`, `HighLatencyP95`, `DbPoolSaturated` and `GameStartsFailing`.
+Prometheus and Grafana still show them. A slow or failing request stays in a five-minute window, so
+`HighLatencyP95` can be told for a few minutes after the database is back.
+
+**A database that hangs must be named too.** Its exporter hangs with it, Prometheus gives up on the exporter after
+10 s, and the alert was `ServiceDown` for a monitor. The Redis exporter now gives up on Redis after 5 s. The
+PostgreSQL exporter has no setting that does this, so `PostgresDown` also fires when the exporter does not answer
+**and** the platform waits for connections in vain, and it mutes the exporter's `ServiceDown`.
+
+**Known limit: the first errors after a start are not counted.** Prometheus sees a series only from its first
+sample, so a platform instance whose first `503`s all fall between two scrapes shows no increase. The error rate
+and the 15-day share of requests that worked are therefore slightly too good. An outage that lasts is seen.
 
 ### When no webhook is configured
 

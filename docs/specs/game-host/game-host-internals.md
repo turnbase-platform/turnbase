@@ -550,13 +550,11 @@ clients reconnect, resync, and the player repeats the action if the state does n
 session's record remains in Redis and the next input continues it in a new sandbox. Surfaced as
 `GAME_FAILURE_KIND_CONTEXT_CRASH`.
 
-**Redis unavailable (FR-FAIL-006):** the host keeps serving from local memory but
-**withholds `OK`** until the persist succeeds (retry with backoff). If Redis stays
-down beyond a configurable window (default 60 s), affected sessions are failed
-gracefully (§9.4). *Note:* the per-call gRPC deadline (game timeout + overhead) is
-shorter than 60 s, so a sustained outage surfaces first as `DEADLINE_EXCEEDED`
-failures; the 60 s window bounds how long the host keeps trying before it
-abandons the sessions. (Interplay documented; not a correctness hole.)
+**Redis unavailable (FR-FAIL-006):** a Redis command fails after 3 s (`spring.data.redis.timeout`).
+An action whose record cannot be read or written is answered `INTERNAL`, never `OK`, and the host keeps
+no copy of the state it could not store. The next action reads the record again, so the game continues
+from its last stored state. The host never gives up a session because Redis is away. Orchestration
+cannot count such failures either, since the counter (§9.4) is in Redis too.
 
 ### 9.4 Failure counting & permanent failure (FR-FAIL-001/003/005)
 
@@ -764,7 +762,7 @@ All tunable via env/config, never hard-coded:
 | idle eviction of a sandbox | 5 min |
 | artifact cache size limit | configurable |
 | gRPC message-size ceiling | ~16–32 MB (protocol doc) |
-| Redis-unavailable session-fail window | 60 s |
+| Redis command / connect timeout | 3 s / 2 s |
 | heartbeat interval / lease TTL | from `RegisterResponse` |
 | retry limit | 3 (FR-FAIL-003) |
 | Artifact Store backend + endpoint | local-FS (dev) |

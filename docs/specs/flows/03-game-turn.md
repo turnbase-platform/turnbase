@@ -163,7 +163,7 @@ every subscriber and a gap really is a gap.
 | Handler timeout (5 s) | The room's sandbox is destroyed (`game-sandbox.md` §7). Treated as a processing failure. |
 | `UNAVAILABLE` | The host is gone. The session moves to another one; counts toward the retry limit **once per lost host**, however many calls find it gone |
 | `DEADLINE_EXCEEDED` | The host did not answer in time. Counts toward the retry limit |
-| Redis unreachable > 60 s | Affected sessions failed gracefully |
+| Redis unreachable | The move is refused within seconds (`ACTION_REJECTED`, `UNAVAILABLE`). The session is kept, and continues from its last stored state once Redis is back |
 
 Counting a lost host once, and not once per call, is what stops a Game Host restart from burning a healthy
 game's retry allowance and killing it (`game-host-internals.md` §9.4).
