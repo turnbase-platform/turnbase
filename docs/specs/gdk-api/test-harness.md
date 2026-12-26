@@ -149,7 +149,11 @@ that stalls on a turn belonging to somebody who left.
 Two things run before the harness will launch (FR-HARNESS-002):
 
 1. **The shared bundle validator**, from the same artifact the upload pipeline uses. Fatal findings
-   stop the launch; warnings are printed and it continues.
+   stop the launch; warnings are printed and it continues. When the bundle is valid, the content rules
+   of the upload check run too. Their findings are printed and never stop a launch: they decide what
+   may be uploaded, not what may be tried out. The rules are the
+   [game guidelines](https://github.com/turnbase-platform/turnbase-sdk/blob/master/docs/game-guidelines.md),
+   and `turnbase-check.jar` runs the whole check on a finished bundle.
 2. **The serialization round trip** (FR-HARNESS-010) — and this one exists *only* here.
 
 The upload pipeline analyses serializability **statically**, because NFR-UPLOAD-002 forbids executing

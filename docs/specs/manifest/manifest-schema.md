@@ -81,6 +81,10 @@ A complete, annotated example:
 | `frontend` | object | Yes | see below | Frontend component descriptor. |
 | `infoDoc` | string | No | non-empty | Relative path to a Markdown info/rules doc (FR-MANIFEST-007, FR-BUNDLE-005). |
 | `credits` | object | No | see below | Credits of the original work, when the game implements an existing game. Absent for an original game. |
+| `ageRating` | integer | Scan | 3, 7, 12, 16 or 18 | Youngest age the game is meant for. See *Declarations about content*. |
+| `contentWarnings` | array<string> | Scan | see below | What the game contains that players may want to avoid. `[]` declares that there is nothing. |
+| `license` | string | Scan | 1–100 chars | Licence of the game: an SPDX identifier, or a text such as `All rights reserved`. |
+| `assetCredits` | array<object> | Scan | ≤ 100 items | Pictures, sounds, fonts and code made by others. `[]` declares that everything is the author's own work. |
 | `tags` | array<string> | Yes | 1–10 items, each 1–24 chars | Free-form tags (FR-MANIFEST-006, FR-GAME-003). |
 | `capabilities` | object | Yes | see below | Capability flags (FR-MANIFEST-003). |
 | `teamTemplates` | array<object> | Yes | ≥ 1 item | Team structure (FR-MANIFEST-002). |
@@ -137,6 +141,30 @@ so it changes only with a new version upload.
 
 Example: `"credits": { "designers": ["Antoine Bauza", "Bruno Cathala"], "artists": ["Miguel Coimbra"], "publisher": "Repos Production", "year": 2015 }`.
 A malformed `credits` is a Layer 1 failure (`check: "manifest.credits…"`); there is no supplementary check.
+
+### Declarations about content
+
+`ageRating`, `contentWarnings`, `license` and `assetCredits` are what no scan can find out, so the author
+declares them (`game-development-experience.md` FR-SCAN-012). The schema leaves them optional, so a bundle
+built before they existed stays readable. The scan requires them: a missing one is a FAIL under rules
+`TB-MF-001` to `TB-MF-004`, and an uploaded version with a FAIL is not published. A malformed one is a
+Layer 1 failure like any other field.
+
+`contentWarnings` takes any of `violence`, `blood`, `horror`, `gambling`, `alcohol-tobacco-drugs`,
+`strong-language`, `sexual-content`, `discrimination` and `flashing-lights`, each at most once.
+
+Each entry of `assetCredits`:
+
+| Field | Type | Required | Constraints |
+|-------|------|----------|-------------|
+| `name` | string | Yes | 1–100 chars; what was used. |
+| `author` | string | Yes | 1–100 chars; who made it. |
+| `license` | string | Yes | 1–100 chars; the licence it is used under. |
+| `source` | string | No | ≤ 300 chars, `http://` or `https://`; where it was taken from. |
+
+`credits` is something else: it names the people behind the original work that a game implements.
+
+Example: `"ageRating": 7, "contentWarnings": [], "license": "Apache-2.0", "assetCredits": [{ "name": "Card sounds", "author": "A. Author", "license": "CC0-1.0" }]`.
 
 ### `teamTemplates`
 

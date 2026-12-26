@@ -427,3 +427,33 @@ Run: `python3 scripts/check-corpus.py`. Expected: `clean`.
 ```bash
 scripts/git-land.sh land --repo . --branch docs/m23-object-store --commit "docs: M23-02 done, SeaweedFS stores the games with a key per service; platform and game-host refs bumped"
 ```
+
+---
+
+# Part 3: steps for M23-03
+
+All of it is in `turnbase-sdk`'s `bundle-validator`, package `io.turnbase.bundle.scan`, on branch `feat/content-scan`. The command is a shaded JAR of that module, not a module of its own.
+
+### Task 8: The rule file and the report
+
+- `scan/rules.json`: a `version`, and per rule an id (`TB-FI`, `TB-MF`, `TB-BE`, `TB-FE`, `TB-LB`), an outcome (`FAIL`, `REVIEW`, `INFO`), what it finds, the reason, the fix and an example. `ScanRules` loads it.
+- Produces: `ContentScanner.scan(...) -> ScanReport` (findings and rules version), `ScanFinding`, `Outcome`.
+- Test: `ContentScannerTest.everyRuleHasBothKindsOfTest` fails when a rule lacks a test that hits it or an honest example that does not.
+
+### Task 9: The scanners
+
+- `FileScan` (file types and names), `BackendScan` (class files, including names built at run time), `FrontendScan` with `ScriptScan`, `MinifiedCheck`, `HiddenLogic`, `OutsideAddress` and `KnownLibraries`.
+- Four manifest keys: `ageRating`, `contentWarnings`, `license`, `assetCredits`. Optional in the schema, required by the scan.
+- Check: both official games pass; the hostile test game does not.
+
+### Task 10: `turnbase-check.jar`, the guidelines and the harness
+
+- `CheckCommand`: exit 0 on a pass, 1 on a FAIL, 2 on wrong use. Text from a bundle is printed without control characters.
+- `--guidelines` writes `docs/game-guidelines.md`; `GuidelinesTest` fails when the file is out of date.
+- The harness prints the findings and still launches the game.
+
+### Task 11: The games, documents, and closing the item
+
+- Both games build without `--minify` and declare the four manifest keys. The released 0.1.0 validator must still accept them, because the platform uses it until 0.2.0 is released.
+- `bundle-format.md`, `manifest-schema.md`, `test-harness.md`, the SDK's `README.md` and `ARCHITECTURE.md`.
+- CI green on three repositories, refs bumped, `check-corpus.py` clean.

@@ -914,8 +914,10 @@ seeded `ACTIVE` version row. If that means writing a ZIP and inserting a row, th
 - **No CDN.** ADR-0001: the monolith serves the games host directly, no new deployable.
 - **No per-object digest.** The schema has no column for one, and the archive is retained (§5.1), so
   the unpacked tree is rebuildable rather than merely verifiable. See OQ-003.
-- **No lint or quality gate on frontend build output.** Bundle size, source maps, minification and
-  dead code are the developer's business.
+- **No lint or quality gate on frontend build output.** Source maps and dead code are the developer's
+  business. Minified code is not: the content rules refuse it, because a reviewer must be able to read
+  a game ([game guidelines](https://github.com/turnbase-platform/turnbase-sdk/blob/master/docs/game-guidelines.md),
+  TB-FE-004).
 - **No `manifest.json` rewriting.** The stored `jsonb` is the parsed document, byte-faithful to what
   was uploaded; nothing normalizes or injects defaults into it. `data-model-catalog.md`'s rebuildable-
   projection rule depends on that.
