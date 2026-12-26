@@ -71,6 +71,8 @@ turnbase/                    # This repo (landing page: README.md, + docs)
 │   │                        #   platform-frontend, game-frontend)
 │   ├── decisions/           # ADRs — one numbered file per architectural decision
 │   ├── implementation/      # The build plan — INDEX.md (conventions) + registry.md (open work items) + archive/
+│   ├── reliability.md       # What happens when each part fails, and what has not been shown
+│   ├── incidents/           # Incident reports — one file per fault, named by the date it was found
 │   └── reviews/             # Closed review rounds, reduced to their INDEX plus anything still cited
 ├── turnbase-common/         # git submodule
 ├── turnbase-sdk/            # git submodule

@@ -1,6 +1,6 @@
 # Assets
 
-Images the README shows, captured 2026-11-07 from the local compose stack (`turnbase-platform/deploy/compose`)
+Images the README shows, captured 2026-12-26 from the local compose stack (`turnbase-platform/deploy/compose`)
 with Playwright at 1280×800, as `alice` and `bob` (the `local` profile's seeded users). Each is under 300 KB.
 
 | File | Shows |

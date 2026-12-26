@@ -94,7 +94,7 @@ nobody needs is a key management burden with no reader.
 
 | Environment | Where the key comes from |
 |---|---|
-| `local` (bare process or compose) | Generated on first start into `.secrets/jwt-keys.json` (git-ignored) and reused thereafter, so a restart does not log the developer out |
+| `local` (bare process or compose) | Generated on first start into `.secrets/jwt-keys.json` (git-ignored) and reused thereafter, so a restart logs nobody out. Compose keeps that directory in the volume `platform-secrets`, so replacing the container does not either |
 | `test`, `e2e` | Generated per run, in memory. Deterministic sessions across runs are not wanted |
 | Kubernetes (local or production) | Supplied via `TURNBASE_JWT_KEY_SET` (`turnbase.auth.jwt-key-set`); startup fails if absent |
 

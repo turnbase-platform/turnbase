@@ -349,7 +349,9 @@ git clone --recurse-submodules https://github.com/turnbase-platform/turnbase && 
 #    Builds Tic-Tac-Toe and 7 Wonders Duel into target/seed-bundles/
 scripts/seed-bundles.sh
 
-# 2. The three images compose does not build (ADR-0012: the platform repo never reads a sibling path)
+# 2. The platform's jar, which its image copies in, and the three images compose does not build
+#    (ADR-0012: the platform repo never reads a sibling path)
+(cd turnbase-platform && ./mvnw package -DskipTests)
 (cd turnbase-game-host && ./mvnw package -DskipTests)
 docker build -t turnbase/game-host:dev turnbase-game-host
 docker build -f turnbase-game-host/sandbox/Dockerfile -t turnbase/game-sandbox:dev turnbase-game-host
@@ -730,7 +732,9 @@ activated by default; the load-test Helm overlay sets `SPRING_PROFILES_ACTIVE=lo
 | `turnbase.game-frontend.origin-template` | `http://{gameId}.games.localhost:8080` | `TURNBASE_GAME_FRONTEND_ORIGIN_TEMPLATE` |
 
 The Frontend container reads both (same names, one source in compose/Helm), plus
-`TURNBASE_FRONTEND_UPSTREAM` (default `platform:8080`), the monolith address nginx proxies to. It
+`TURNBASE_FRONTEND_UPSTREAM` (default `platform:8080`), the monolith address nginx proxies to. nginx
+looks the name up at run time and keeps an answer for 5 s, so a platform container replaced at another address is found again. Its
+resolver knows no search domains: in Kubernetes the name is the full one (`….svc.cluster.local`), which the chart sets. The container
 consumes them at container start — nginx's official image renders `/etc/nginx/templates/*.template`
 with `envsubst` — never at build time, for the reason `game-asset-serving.md` §3.1 gives: the same
 image must serve every environment. `frame-src` is *derived* from the template in

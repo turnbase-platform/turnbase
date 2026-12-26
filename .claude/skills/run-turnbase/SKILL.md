@@ -21,21 +21,11 @@ Docker with compose v2, Node 22, and the game's `node_modules` (the driver borro
 
 ## 1. Secrets (once)
 
-`deploy/compose/.env` is git-ignored and nothing in the repo provides an example (review finding
-MR-11). Dummy values are fine:
+`deploy/compose/.env` is git-ignored. `make env` in `turnbase-platform` copies it from `.env.example`, whose values are dummies for local use, and never
+overwrites an existing one:
 
 ```bash
-cat > turnbase-platform/deploy/compose/.env <<'ENV'
-TURNBASE_DB_OWNER_PASSWORD=rev-owner-pw
-TURNBASE_DB_APP_PASSWORD=rev-app-pw
-TURNBASE_DB_MONITOR_PASSWORD=rev-monitor-pw
-TURNBASE_REDIS_PASSWORD=rev-redis-pw
-MINIO_ROOT_USER=rev-minio
-MINIO_ROOT_PASSWORD=rev-minio-pw1
-TURNBASE_ADMIN_USERNAME=rev-admin
-TURNBASE_ADMIN_PASSWORD=rev-admin-pw
-GF_SECURITY_ADMIN_PASSWORD=rev-grafana
-ENV
+make -C turnbase-platform env
 ```
 
 ## 2. Start and stop

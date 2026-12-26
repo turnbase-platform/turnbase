@@ -6,7 +6,7 @@ and touches nothing else. The rule it checks: **a player is always answered, and
 operator.**
 
 ```bash
-node scripts/failure-drills.mjs                       # all nine, about 8 minutes
+node scripts/failure-drills.mjs                       # all ten, about 9 minutes
 node scripts/failure-drills.mjs redis-stop            # one of them
 node scripts/failure-drills.mjs --alerts redis-stop   # and wait for its alert to fire and to clear
 ```
@@ -20,6 +20,7 @@ It needs Docker, Node 22, the `:dev` images and the seed bundles, and uses a Com
 | `redis-stop`, `postgres-stop`, `storage-stop`, `gamehost-stop` | Stops the container for 20 s, twice the 10 s ownership lease. A connection is refused, or nothing is at the address |
 | `redis-freeze`, `postgres-freeze` | Pauses the container for 20 s. Connections stay open and nothing answers, which is what a network fault looks like |
 | `gamehost-crash`, `sandbox-crash`, `platform-crash` | Kills the process, as a crash or the out-of-memory killer would. The restart policy starts it again |
+| `platform-replace` | Puts a new container in its place, at another address, as an update does |
 
 During an outage each drill checks that eight room requests sent at once are answered within 8 s, that the
 platform still answers as alive, and that a move and a request for the state are each answered. If the drill
@@ -29,8 +30,8 @@ starts, and that every service is healthy.
 
 ## Results
 
-Before: 2026-12-24, before `IMP-M22-18`. After: 2026-12-25. One run each, on a developer's machine. *Back* is
-the time from the repair, or from the crash, until both players see their game again.
+Before: 2026-12-24, before `IMP-M22-18`. After: 2026-12-25. `platform-replace` was added and run before and after its fix on 2026-12-26. One run each, on a developer's machine. *Back* is
+the time from the repair, from the crash, or from the moment the old container stops, until both players see their game again.
 
 | Drill | A room request | | A move / a state request | | Back | |
 |---|---|---|---|---|---|---|
@@ -44,6 +45,7 @@ the time from the repair, or from the crash, until both players see their game a
 | `gamehost-crash` | – | – | – | – | 23 s | 19 s |
 | `sandbox-crash` | – | – | – | – | 42 s | 6 s |
 | `platform-crash` | – | – | – | – | **never** | 28 s |
+| `platform-replace` | – | – | – | – | **never** | 32 s |
 
 No earlier move was lost in any drill.
 
@@ -60,6 +62,10 @@ No earlier move was lost in any drill.
   gets an error.
 - **Room requests sent by one player at the same moment left that player in several rooms.** They now leave the
   player in one.
+- **A replaced platform was never found again.** The frontend's nginx had looked its address up once, at start, so every
+  request got a `502`. It now looks again, at most 5 s later. Behind that, the new container had made a new key for
+  logins, so everybody was logged out. The key now outlives the container
+  ([incident](../../incidents/2026-12-26-updating-the-platform-took-the-site-down.md)).
 - **A database that hung raised the wrong alert.** Its exporter hung with it, so the alert named the monitor, not
   PostgreSQL or Redis. And one outage could send two alerts, the cause and its slow answers. Now the cause is named
   and is the only alert sent ([observability.md](observability.md) §6).

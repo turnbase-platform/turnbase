@@ -34,6 +34,20 @@ function crash(service) {
   const pid = docker("inspect", "-f", "{{.State.Pid}}", dc("ps", "-q", service));
   docker("run", "--rm", "--pid=host", "--network=none", "busybox:1.37", "kill", "-9", pid);
 }
+/**
+ * Replaces a container by a new one at another address, as an update does. Something else holds the old address
+ * meanwhile, or Docker might hand it to the new container and the drill would show nothing.
+ */
+function replace(service) {
+  const address = () => docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", dc("ps", "-q", service));
+  const network = docker("inspect", "-f", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}", dc("ps", "-q", service));
+  const old = address();
+  dc("stop", service);
+  docker("network", "disconnect", network, dc("ps", "-aq", service));
+  const holder = docker("run", "-d", "--rm", "--network", network, "--ip", old, "busybox:1.37", "sleep", "600");
+  try { dc("up", "-d", "--no-deps", "--force-recreate", "--wait", service); } finally { docker("kill", holder); }
+  if (address() === old) throw new Error(`${service} came back at the same address`);
+}
 const outage = (service, alert, needed = true) => ({
   break: () => dc("stop", "-t", "5", service), repair: () => dc("start", service), alert, needed,
 });
@@ -54,6 +68,7 @@ const DRILLS = {
   "gamehost-crash": crashOf("gamehost"),
   "sandbox-crash": crashOf("game-sandbox"),
   "platform-crash": crashOf("platform"),
+  "platform-replace": { break: () => replace("platform") },
 };
 
 const isOpen = (x) => x && x.closed === null && x.ws.readyState === 1;
@@ -153,7 +168,7 @@ async function drill(name, spec, [alice, bob, carol, dave]) {
     spec.repair();
   }
 
-  const tRepaired = Date.now();
+  const tRepaired = spec.repair ? Date.now() : tBroken;
   let last = "";
   let back = 0;
   const boards = await until(async () => {

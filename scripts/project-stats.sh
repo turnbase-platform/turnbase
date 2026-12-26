@@ -10,7 +10,7 @@ count() { grep -rhoE "$1" "${@:2}" 2>/dev/null | wc -l | tr -d ' '; }
 first=$(git log --reverse --format=%ad --date=short | sed -n 1p)
 last=$(git log -1 --format=%ad --date=short)
 sessions=$(grep -oE "session [0-9]+" STATUS.md | sed -n 1p | grep -oE "[0-9]+")
-rows() { grep -hE '^\| IMP-M[0-9]+-[0-9]+ \|' docs/implementation/registry.md docs/implementation/archive/*.md | sort -u; }
+rows() { grep -hE '^\| `?IMP-M[0-9]+-[0-9]+`? \|' docs/implementation/registry.md docs/implementation/archive/*.md | sort -u; }
 items=$(rows | wc -l | tr -d ' ')
 done_items=$(rows | grep -c '| DONE |' || true)
 
