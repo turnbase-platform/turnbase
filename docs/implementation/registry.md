@@ -85,7 +85,7 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | `IMP-M22-23` | The connection pool measured again, and the later steps decided | `turnbase` | `IMP-M22-22` | DONE |
 | `IMP-M22-24` | Reliability, its limits and what went wrong, told in the repository | `turnbase`, READMEs of `turnbase-platform`, `turnbase-game-host`, `turnbase-common`, `turnbase-sdk` | `IMP-M22-23` | DONE |
 | `IMP-M23-01` | Decisions, requirements and the register | `turnbase` | — | DONE |
-| `IMP-M23-02` | Storage: SeaweedFS, a contract, a key per service | `turnbase-platform`, `turnbase-game-host`, `turnbase` | `IMP-M23-01` | READY |
+| `IMP-M23-02` | Storage: SeaweedFS, a contract, a key per service | `turnbase-platform`, `turnbase-game-host`, `turnbase` | `IMP-M23-01` | DONE |
 | `IMP-M23-03` | The scan rules and `turnbase-check.jar` | `turnbase-sdk`, both games, `turnbase` | `IMP-M23-01` | READY |
 | `IMP-M23-04` | Scan workers and the queue | `turnbase-platform`, `turnbase` | `IMP-M23-02`, `IMP-M23-03` | READY |
 | `IMP-M23-05` | What a room runs: hash, disabling, streaming, room life, old versions | `turnbase-common`, `turnbase-platform`, `turnbase-game-host`, `turnbase` | `IMP-M23-04` | READY |

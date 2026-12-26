@@ -1,9 +1,12 @@
 ## Last Session Summary
 
-**Date:** 2026-12-26 (session 313): **milestone M23 opened, games uploaded by users. `IMP-M23-01` done.**
+**Date:** 2026-12-26 (session 313): **milestone M23 opened, games uploaded by users. `IMP-M23-01` and `IMP-M23-02` done.**
 
 - **[ADR-0027](docs/decisions/0027-user-game-uploads.md):** any registered user may upload, separate workers scan every version, reports can pause a game and only a person can take one down. Uploads stay off until the hostile-game test and our own security reviews pass (`IMP-M23-13`).
 - **[ADR-0028](docs/decisions/0028-seaweedfs-behind-the-s3-contract.md):** the S3 API is the storage contract. SeaweedFS replaces MinIO for game files; the backups stay on MinIO.
+- **SeaweedFS stores the games** in Compose, the chart and the tests. The platform and the Game Host have a key each, and the Game Host's can only read the backends it runs. A contract test decides which other store may be used.
+- **An existing local stack needs its games copied or a fresh start** ([`local-environment.md`](docs/specs/deployment/local-environment.md) §5), and new variables in `.env`.
+- **The chart has not been installed on a cluster since this change;** it was rendered and checked only.
 - **Requirements:** new `FR-SCAN`, `FR-RPRT` and `FR-SANC`; an update of a Verified game now waits for review instead of losing its badge; rooms live at most 24 hours.
 - **The register** has the thirteen items of M23, in the order they depend on each other.
 
@@ -16,7 +19,7 @@
 
 ## Next Priorities
 
-- **Next: `IMP-M23-02`**, SeaweedFS with a contract test and a key per service. Then `IMP-M23-03`, the scan rules. The steps are in [the plan](docs/superpowers/plans/2026-12-26-user-game-uploads.md).
+- **Next: `IMP-M23-03`**, the scan rules and `turnbase-check.jar`. Then `IMP-M23-04`, the scan workers. The steps are in [the plan](docs/superpowers/plans/2026-12-26-user-game-uploads.md).
 - **Nothing in M22 can go on without the cloud.** `IMP-M22-05` and `IMP-M22-08` are the open items.
 - **Postponed by the owner, do not start:** the deployment. It still lacks the server's setup, a Compose file fit for the internet and a deployment command. `IMP-M22-05` waits for it, and `IMP-M22-08` for `IMP-M22-05`.
 - **After M23:** other features and UI/UX improvements that the owner has in mind.

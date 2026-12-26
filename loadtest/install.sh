@@ -22,7 +22,7 @@ if [ ! -f "$SECRETS" ]; then
     cat > "$SECRETS" <<YAML
 postgres: { ownerPassword: "$(r)", appPassword: "$(r)" }
 redis: { password: "$(r)" }
-minio: { rootUser: "$(r)", rootPassword: "$(r)", appAccessKey: "$(r)", appSecretKey: "$(r)" }
+objectStore: { adminAccessKey: "$(r)", adminSecretKey: "$(r)", appAccessKey: "$(r)", appSecretKey: "$(r)", gamehostAccessKey: "$(r)", gamehostSecretKey: "$(r)" }
 auth:
   jwtKeySet: '{"active":{"kid":"k1","secret":"$(openssl rand -base64 32)","notBefore":"2020-01-01T00:00:00Z"},"retired":[]}'
 admin: { username: "admin", password: "$(r)" }

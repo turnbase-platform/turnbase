@@ -328,7 +328,7 @@ silently move the other.
 **The three Google endpoints are fixed URLs, not per-environment configuration** — they are bound
 properties purely so a test can point `GoogleOAuthClient` at a local stub instead of the real Google,
 the same reason `artifact-store.endpoint` (`local-environment.md` §7.9) can point at a Testcontainers
-MinIO instead of a real one.
+SeaweedFS instead of a real one.
 
 ---
 

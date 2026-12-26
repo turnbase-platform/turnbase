@@ -2,7 +2,7 @@
 // Recovery from a full stop — IMP-M20-16, ADR-0021 (single-instance profile), local-environment.md §8.
 //
 // Brings the compose stack up with short deadlines, puts rooms in the states that matter, stops the WHOLE
-// stack (Postgres, Redis, MinIO, Game Host, Platform, Frontend), lets longer than the grace period, the
+// stack (Postgres, Redis, SeaweedFS, Game Host, Platform, Frontend), lets longer than the grace period, the
 // dispatch deadline and the lease TTL pass, starts it again, and asserts what room-lifecycle.md, ADR-0008/9/10
 // and game-host-internals.md §9 require:
 //   G  in progress, both players come back -> session record intact, nobody released, game resumes and ends

@@ -63,14 +63,14 @@ When either is wrong nothing fails: all users share one limit, and one person's 
 
 ## 5. Databases run by somebody else
 
-Each of `postgres`, `redis` and `minio` has `enabled: true`, which runs it in the cluster. With `enabled: false` the chart creates nothing
+Each of `postgres`, `redis` and `objectStore` has `enabled: true`, which runs it in the cluster. With `enabled: false` the chart creates nothing
 for it and uses `external`. What must exist beforehand:
 
 | Store | Requirement |
 |---|---|
 | PostgreSQL 16 | The database `postgres.database` and the role `postgres.appUser`, with the grants and the three extensions (`pgcrypto`, `pg_trgm`, `btree_gin`) of [`secrets-and-configuration.md`](secrets-and-configuration.md) §4. The application's role must not be a superuser. With `observability.postgresExporter.enabled` also `pg_stat_statements` in `shared_preload_libraries`, `pg_stat_statements.track_utility` off, and the role and extension of `files/monitor-role.sql` |
 | Redis 7 | `maxmemory-policy noeviction`, which the platform asserts at startup, and no cluster mode |
-| S3-compatible store | The private bucket `minio.bucket`, and a credential limited to it with the rights in `templates/minio-policy-configmap.yaml` |
+| S3-compatible store | The private bucket `objectStore.bucket`, two keys with the rights in [`local-environment.md`](local-environment.md) §5, and a rule that lets a browser `PUT` from `origins.platform` only (`files/object-store/init.sh` has it) |
 
 **PostgreSQL.** `external.parameters` is appended to the JDBC URL and defaults to `sslmode=require`, which encrypts the connection but
 does not check who answers. Where the provider publishes its CA certificate, mount it with `platform.extraVolumes` and
@@ -80,7 +80,7 @@ does not check who answers. Where the provider publishes its CA certificate, mou
 Spring SSL bundle, set with `extraEnv` on the platform and the Game Host. The platform has two Redis clients, Spring's and the rate limiter's own; both
 follow the same settings.
 
-**S3.** The AWS SDK sends checksums that some S3-compatible stores refuse. `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` in
+**S3.** `objectStore.publicEndpoint` is the store's address as a browser sees it, over HTTPS, and signed upload URLs carry it. The AWS SDK sends checksums that some S3-compatible stores refuse. `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` in
 `extraEnv` turns off the optional ones.
 
 ## 6. Secrets
@@ -91,15 +91,15 @@ The chart then creates none and asks for no password. The keys are those of the 
 | Value | Keys |
 |---|---|
 | `platform.existingSecret` | `SPRING_DATASOURCE_PASSWORD`, `SPRING_DATA_REDIS_PASSWORD`, `TURNBASE_ARTIFACT_STORE_ACCESS_KEY`, `TURNBASE_ARTIFACT_STORE_SECRET_KEY`, `TURNBASE_JWT_KEY_SET`, `TURNBASE_ADMIN_USERNAME`, `TURNBASE_ADMIN_PASSWORD`; optional `TURNBASE_OAUTH_GOOGLE_CLIENT_ID`, `TURNBASE_OAUTH_GOOGLE_CLIENT_SECRET` |
-| `gamehost.existingSecret` | `SPRING_DATA_REDIS_PASSWORD`, `TURNBASE_ARTIFACT_STORE_ACCESS_KEY`, `TURNBASE_ARTIFACT_STORE_SECRET_KEY` |
+| `gamehost.existingSecret` | `SPRING_DATA_REDIS_PASSWORD`, `TURNBASE_ARTIFACT_STORE_ACCESS_KEY`, `TURNBASE_ARTIFACT_STORE_SECRET_KEY` (the Game Host's own key, not the platform's) |
 | `postgres.existingSecret` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `TURNBASE_DB_APP_PASSWORD` |
 | `redis.existingSecret` | `TURNBASE_REDIS_PASSWORD` |
-| `minio.existingSecret` | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` |
+| `objectStore.existingSecret` | `OBJECT_STORE_ADMIN_ACCESS_KEY`, `OBJECT_STORE_ADMIN_SECRET_KEY`, and both services' pairs as `TURNBASE_ARTIFACT_STORE_*` and `TURNBASE_GAMEHOST_ARTIFACT_STORE_*` |
 | `observability.grafana.existingSecret` | `GF_SECURITY_ADMIN_PASSWORD` |
 | `observability.postgresExporter.existingSecret` | `TURNBASE_DB_MONITOR_PASSWORD` |
 
-Those of `postgres`, `redis`, `minio` and Grafana matter only for what the chart runs itself. Then the same password appears in two Secrets, and the two must agree: the
-application's database password, the Redis password and the store's credential pair. Pods read a Secret when they start, so a changed one needs a restart.
+Those of `postgres`, `redis`, `objectStore` and Grafana matter only for what the chart runs itself. Then the same password appears in two Secrets, and the two must agree: the
+application's database password, the Redis password and the services' keys to the store. Pods read a Secret when they start, so a changed one needs a restart.
 
 ## 7. What is still missing
 

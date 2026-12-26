@@ -6,7 +6,7 @@ description: Start, run, drive, test or tear down the TurnBase local stack (dock
 # Run TurnBase locally
 
 Paths are relative to the repository root. The stack is the compose project in
-`turnbase-platform/deploy/compose/` (platform, game host, sandbox launcher, frontend, Postgres, Redis, MinIO, plus the
+`turnbase-platform/deploy/compose/` (platform, game host, sandbox launcher, frontend, Postgres, Redis, SeaweedFS, plus the
 observability stack). Everything is reached through **http://turnbase.localhost:8080**. Management
 endpoints are on loopback only: platform `8081`, game host `8082`. The driver is
 `.claude/skills/run-turnbase/driver.mjs`.

@@ -76,7 +76,7 @@ treats everything that comes out of one as written by an attacker.
  └───────────────┬─────────────────┘                 │ artifact fetch        │ state persist
                  │                                   ▼                       ▼
                  └──────────── Redis ◄──────  Artifact Store           Redis (session record)
-            (routing, sequence, watermark,    (local FS / MinIO / S3)
+            (routing, sequence, watermark,    (S3 API)               
              session record, liveness lease)
 ```
 
@@ -314,8 +314,8 @@ limit and the number of sandboxes is capped (FR-CTX-010).
 
 ### 7.1 Fetch & cache
 
-- Fetch the backend JAR from the **Artifact Store** — an interface with local-FS
-  (dev), MinIO (local K8s), and S3 (prod) implementations (FR-LOAD-002, CON-007).
+- Fetch the backend JAR from the **Artifact Store** through the S3 API (FR-LOAD-002, CON-007), with a key
+  of the Game Host's own that can only read under `artifacts/` (`local-environment.md` §5).
 - Cache fetched JARs on the writable `tmpfs` mount (FR-LOAD-003); a cache hit skips
   the fetch. **LRU eviction by size limit** (FR-LOAD-004), but **never evict a JAR
   backing a live session**.

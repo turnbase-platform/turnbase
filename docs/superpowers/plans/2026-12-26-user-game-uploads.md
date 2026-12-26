@@ -313,7 +313,7 @@ git commit -am "test: integration tests run on SeaweedFS"
 |---|---|
 | `OBJECT_STORE_ADMIN_ACCESS_KEY`, `OBJECT_STORE_ADMIN_SECRET_KEY` | the store and its init step only |
 | `TURNBASE_ARTIFACT_STORE_ACCESS_KEY`, `..._SECRET_KEY` | platform: `Read`, `Write`, `List` on the bucket. M23-04 narrows it |
-| `TURNBASE_GAMEHOST_ARTIFACT_STORE_ACCESS_KEY`, `..._SECRET_KEY` | Game Host: `Read` and `List` on `artifacts/*` |
+| `TURNBASE_GAMEHOST_ARTIFACT_STORE_ACCESS_KEY`, `..._SECRET_KEY` | Game Host: `Read` on `artifacts/*`. It never lists, and a missing file is reported as missing without `List` |
 
 - [ ] **Step 1: Write the failing checks**
 

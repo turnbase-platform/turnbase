@@ -22,8 +22,9 @@ belongs in version control and in a `ConfigMap`, and nothing here ever does.
 | PostgreSQL **application** password (`turnbase_app`) | Platform Monolith | With a two-phase change | `.env` |
 | PostgreSQL **monitoring** password (`turnbase_monitor`, `TURNBASE_DB_MONITOR_PASSWORD`) | PostgreSQL exporter, only with the observability stack | Change it and rerun the init step | `.env` |
 | Redis password | Monolith, Game Host, Redis exporter | With a two-phase change | `.env` |
-| MinIO **root** user + password | MinIO server and the init step only — never an application | Restart | `.env` |
-| MinIO scoped access key + secret | Monolith, Game Host | Yes (second key pair, then retire) | `.env` |
+| Object store **admin** access key + secret (`OBJECT_STORE_ADMIN_*`) | The store and its init step only — never an application | Restart | `.env` |
+| Object store key of the platform (`TURNBASE_ARTIFACT_STORE_*`) | Monolith, and the store | Restart of the store and the monolith | `.env` |
+| Object store key of the Game Host (`TURNBASE_GAMEHOST_ARTIFACT_STORE_*`) | Game Host, and the store | Restart of the store and the Game Host | `.env` |
 | Google OAuth client ID + secret | Platform Monolith | Yes (Google permits two) | `.env`, absent by default |
 | Admin Basic-auth credentials | Platform Monolith | Restart | `.env` |
 | Grafana admin password | Grafana | Restart | `.env` |
@@ -289,20 +290,15 @@ scope; NFR-SEC-002's "TLS 1.2+ on all endpoints" is a client-facing requirement,
 inward is a production concern (§7). A Redis or PostgreSQL that somebody else runs is reached over TLS
 ([`hosted-environment.md`](hosted-environment.md) §5).
 
-### MinIO / S3
+### Object store
 
-The applications hold a **scoped service credential**, never the root account: a MinIO user limited by
-policy to the bundle bucket (`local-environment.md` §5, `IMP-M10-21`). Access key and secret, held by
-both services. The Game Host needs read access to fetch bundles; the
-monolith needs write access to issue pre-signed upload URLs
-([`../api-design/file-uploads.md`](../api-design/file-uploads.md)). A single credential does both
-locally; the production escalation is two IAM roles, one read-only.
+Each service has a key of its own ([`local-environment.md`](local-environment.md) §5 lists what each may do). The monolith
+reads and writes the bundle bucket and signs upload URLs ([`../api-design/file-uploads.md`](../api-design/file-uploads.md)).
+The Game Host, which stands next to untrusted games, can only read the backends under `artifacts/`. Neither can make a bucket or
+change a key. At a cloud provider these are two roles with the same rights.
 
-The bucket itself is **not** a secret and is therefore in
-[`local-environment.md`](local-environment.md) §7.9, not here. It is created by the init step in §5 of
-that document, using the root credentials — the one place they are used, together with the MinIO server
-itself; the same step creates the scoped credential, which has object read/write/delete and bucket
-listing on that one bucket and nothing else.
+The bucket itself is **not** a secret and is therefore in [`local-environment.md`](local-environment.md) §7.9, not here. The init
+step makes it with the admin key, which no application holds.
 
 **A pre-signed URL is itself a bearer credential** with the lifetime of
 `turnbase.uploads.slot-ttl`. It appears in a `201` response body and therefore in any client that

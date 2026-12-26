@@ -4,15 +4,19 @@ Game bundles (ZIP archives up to 256 MB — `game-development-experience.md FR-B
 
 ## Storage Abstraction
 
-The `ArtifactStore` interface supports three backends, selected by Spring profile:
+The `ArtifactStore` interface has one implementation, for the S3 API
+([ADR-0028](../../decisions/0028-seaweedfs-behind-the-s3-contract.md)):
 
-| Environment | Backend |
+| Environment | Store |
 |-------------|---------|
-| Local dev / tests | MinIO (S3-compatible, run via Testcontainers `@ServiceConnection`) |
-| Local Kubernetes | MinIO (deployed in-cluster) |
-| Production | AWS S3 |
+| Local, tests, one server | SeaweedFS (in tests with Testcontainers) |
+| Cloud | The provider's S3-compatible store |
 
-The same pre-signed URL code path runs against MinIO in tests as in production against S3. No test-specific branching exists in the upload flow.
+The same code runs against both. `ObjectStoreContractIT` decides which store may be used, and can be pointed at a provider's store with environment variables.
+
+**What a signed upload URL allows:** writing one object, `incoming/{gameId}/{version}/bundle.zip`, until it expires. Its size and
+contents are checked after the upload. The store can also refuse another size, other bytes and a second upload by itself, which the
+contract test shows; the URLs ask for that once users upload (`IMP-M23-06`). The URL carries `turnbase.artifact-store.public-endpoint`, the store's address as a browser sees it.
 
 ## Authorization
 

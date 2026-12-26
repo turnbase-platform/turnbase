@@ -469,8 +469,8 @@ both keyed so they are addressable without reading the manifest:
 
 | Object key | Contents | Read by |
 |---|---|---|
-| `bundles/{gameId}/{version}/bundle.zip` | the uploaded archive, verbatim | nothing, in normal operation — see below |
-| `unpacked/{gameId}/{version}/<archive-relative path>` | every published archive entry, byte-identical | the monolith's asset route, serving `/g/{gameId}/{version}/**` |
+| `incoming/{gameId}/{version}/bundle.zip` | the uploaded archive, verbatim | nothing, in normal operation — see below |
+| `published/{gameId}/{version}/<archive-relative path>` | every published archive entry, byte-identical | the monolith's asset route, serving `/g/{gameId}/{version}/**` |
 | `artifacts/{gameId}/{version}/backend.jar` | a copy of the entry at `manifest.backend.path` | the Game Host (`game-host-internals.md` §7.1) |
 
 **The backend JAR is copied to a normalized key rather than served from its archive-relative path.**
@@ -546,7 +546,7 @@ asset route serves `/g/{gameId}/{version}/**` only for a version row whose `stat
 `SUPERSEDED` and whose `bundle_purged_at` is null. Ordering:
 
 ```
-1. write every published object under unpacked/{gameId}/{version}/    (status = PROCESSING)
+1. write every published object under published/{gameId}/{version}/    (status = PROCESSING)
 2. write artifacts/{gameId}/{version}/backend.jar
 3. read back: object count and per-object size match what was written
 4. ── the activation transaction (§5.4) ──                            (status → ACTIVE)
@@ -728,7 +728,7 @@ spec defines its duties** (§9 D3). Its duties are:
    retry `1.2.0`, only skip to `1.2.1`. The lease is a `claimed_by`/`claimed_until` pair the job
    refreshes; it does not exist as columns today (§9 D4).
 3. Purge storage for every `EXPIRED` and `FAILED` row not yet purged (§7.3).
-4. Delete objects under `unpacked/{gameId}/{version}/` and `artifacts/{gameId}/{version}/` for any
+4. Delete objects under `published/{gameId}/{version}/` and `artifacts/{gameId}/{version}/` for any
    version not in (`ACTIVE`, `SUPERSEDED`) — the collector for a crash during §5.3 steps 1–3.
 
 It runs under FR-JOB-005's distributed lock and obeys FR-JOB-010's idempotency rule: every action is a
@@ -739,7 +739,7 @@ system does nothing.
 
 ### 7.3 Storage lifecycle
 
-| Row state | `bundles/…/bundle.zip` | `unpacked/…`, `artifacts/…` |
+| Row state | `incoming/…/bundle.zip` | `published/…`, `artifacts/…` |
 |---|---|---|
 | `PENDING` | may or may not exist | never written |
 | `PROCESSING` | exists | being written |
@@ -874,8 +874,8 @@ anyway and makes it fatal (stage E3), because `data-model-catalog.md` §1 needs 
 activation and a null there is permanent. The citation should be corrected or FR-UPLOAD-003 widened.
 
 **D10 — the local seed path bypasses this pipeline.** `local-environment.md` §6 says official bundle
-artifacts "are uploaded to MinIO by the same runner, from the official games' build output", with a
-seeded `ACTIVE` version row. If that means writing a ZIP and inserting a row, the `unpacked/` tree of
+artifacts "are uploaded to the object store by the same runner, from the official games' build output", with a
+seeded `ACTIVE` version row. If that means writing a ZIP and inserting a row, the `published/` tree of
 §5.1 never exists: `make seed` succeeds, the catalog lists the game, and the iframe 404s on
 `frontend/main.js` — the exact "lists and cannot start" failure that section says it wants to avoid.
 **Assumed resolution:** the seeder drives this pipeline rather than writing storage directly.

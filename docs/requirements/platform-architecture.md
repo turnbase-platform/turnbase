@@ -51,7 +51,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | **Game Host Container** | The container running the Game Host application. It holds no privileges beyond access to the launcher's socket. |
 | **Session** | One active game instance, identified by a unique session ID (UUID). A session has one sandbox at a time; if that sandbox is lost, the session continues in a new one from its stored state. |
 | **Context Key** | The combination of game ID and game version. It selects the game code to load. |
-| **Artifact Store** | A storage backend holding game bundles. Abstracted behind an interface to support local filesystem (development), MinIO (local Kubernetes), and S3 (production). |
+| **Artifact Store** | A storage backend holding game bundles. Reached through the S3 API only: SeaweedFS locally and on one server, the provider's store in a cloud ([ADR-0028](../decisions/0028-seaweedfs-behind-the-s3-contract.md)). |
 | **Action Queue** | The actions of one session that wait for their turn, in arrival order. Held in the memory of the platform instance that owns the room, and bounded. Not durable: see FR-ROUTE-003. |
 
 ---
@@ -93,7 +93,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
 | FR-LOAD-001 | Fetch from artifact store | When a game version is first needed, the Game Host must fetch the game's backend artifact (JAR for JVM) from the Artifact Store. | Must |
-| FR-LOAD-002 | Artifact store abstraction | The Artifact Store interface must be abstracted to support multiple backends: local filesystem (development), S3-compatible storage (MinIO for local Kubernetes, S3 for production). | Must |
+| FR-LOAD-002 | Artifact store abstraction | The Artifact Store must work with any S3-compatible store that passes the contract test, without a change to the code ([ADR-0028](../decisions/0028-seaweedfs-behind-the-s3-contract.md)). | Must |
 | FR-LOAD-003 | Local artifact cache | The Game Host must cache fetched artifacts on the container's local filesystem. Later starts of the same game version use the cached artifact without re-fetching. | Must |
 | FR-LOAD-004 | Cache size limit | The artifact cache has a configurable maximum size. When the limit is reached, the least recently used artifacts (those no active session uses) are evicted. An artifact must not be evicted while an active session uses it. | Must |
 | FR-LOAD-005 | Entry class discovery | The Game Host must load the game's entry class as declared in the game manifest (`entryClass` field) and verify it implements the `TurnBaseGame` interface. If the class is not found or does not implement the interface, the session creation fails with an error. | Must |
@@ -219,7 +219,7 @@ This document defines the requirements for the game execution infrastructure: ho
 | CON-004 | Orchestration Service ↔ Game Host communication uses gRPC. |
 | CON-005 | Effect delivery from Orchestration Service to WebSocket Gateway uses direct push (no intermediate message bus). |
 | CON-006 | Game state is held in the Game Host's local memory (primary) and persisted to Redis (durability). The Orchestration Service does not store or transmit game state. |
-| CON-007 | Artifact storage is abstracted behind an interface supporting local filesystem, MinIO (S3-compatible), and AWS S3. |
+| CON-007 | Artifact storage is reached through the S3 API and uses no feature of a single product. |
 | CON-008 | Infrastructure runs on Kubernetes. Development uses Docker Desktop Kubernetes or equivalent local cluster. Production targets cloud Kubernetes. |
 | CON-009 | All services are designed with cloud-native architecture in mind, but initial development and testing is fully local. |
 | CON-010 | The Game Host and the Platform Monolith run on Java 21 with Spring Boot 4.1+ (ADR-0016). Neither needs GraalVM. |

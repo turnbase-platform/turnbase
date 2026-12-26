@@ -3,7 +3,7 @@
 A developer has a built game bundle. This traces it to a room playing it: upload, validation,
 catalog, and the first `CreateSession` that runs it.
 
-**Components:** developer's machine, Platform Monolith, object storage (MinIO/S3), PostgreSQL, Game
+**Components:** developer's machine, Platform Monolith, object storage (S3 API), PostgreSQL, Game
 Host, and eventually a browser.
 
 **Read [ADR-0023](../../decisions/0023-every-game-in-its-own-gvisor-sandbox.md) first.** No game is trusted, and

@@ -27,6 +27,9 @@ can be lost, and its player is told. All ten drills, with the results before and
 This works because the state of a running game is written to Redis after every move and never lives only in a process. Any platform instance or Game Host can
 continue any game ([ADR-0020](decisions/0020-platform-horizontal-scaling.md)).
 
+**The file store is a single copy.** Before its disk is full, at less than 2 GiB of free space, it stops taking new games and keeps serving the ones it has.
+Deleting a game frees the disk only after the store's own clean-up run.
+
 ## When a game misbehaves
 
 Every game counts as untrusted, official ones too. Each room's game runs in a [gVisor sandbox](specs/game-host/game-sandbox.md) of its own, with no network and

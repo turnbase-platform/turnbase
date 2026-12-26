@@ -63,7 +63,7 @@ const DRILLS = {
   "redis-freeze": freeze("redis", "RedisDown"),
   "postgres-stop": outage("postgres", "PostgresDown"),
   "postgres-freeze": freeze("postgres", "PostgresDown"),
-  "storage-stop": outage("minio", null, false),
+  "storage-stop": outage("object-store", null, false),
   "gamehost-stop": outage("gamehost", "ServiceDown", false),
   "gamehost-crash": crashOf("gamehost"),
   "sandbox-crash": crashOf("game-sandbox"),

@@ -107,7 +107,7 @@ origin construction, there is nothing to bake in and nothing to get wrong.
 ## 4. Serving
 
 The **Platform Monolith** serves the games hostname as a virtual host, reading unpacked bundles from
-the artifact store (MinIO locally; see [file-uploads.md](../api-design/file-uploads.md)). No new
+the artifact store (SeaweedFS locally; see [file-uploads.md](../api-design/file-uploads.md)). No new
 deployable, no CDN — consistent with ADR-0001. A single request filter classifies every request by
 `Host`:
 

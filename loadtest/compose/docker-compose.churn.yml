@@ -11,7 +11,7 @@ services:
   redis:
     ports: !reset []
     cpuset: "7"
-  minio:
+  object-store:
     ports: !reset []
     cpuset: "7"
   platform:

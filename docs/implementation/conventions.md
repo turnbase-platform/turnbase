@@ -167,7 +167,7 @@ Three categories, defined by `platform-operations.md` FR-CICD-004 and given thei
 | Category | Suffix | Plugin | Dependencies | Invocation |
 |---|---|---|---|---|
 | Unit | `*Test` | surefire | none — mocked boundaries | `./mvnw test` |
-| Integration | `*IT` | failsafe, bound to `verify` under `-Pintegration` | real Postgres, Redis, MinIO via **Testcontainers** | `./mvnw verify -Pintegration` |
+| Integration | `*IT` | failsafe, bound to `verify` under `-Pintegration` | real Postgres, Redis, SeaweedFS via **Testcontainers** | `./mvnw verify -Pintegration` |
 | E2E | — | — | the full compose stack | `make e2e` |
 | Measurement | `*Test` or `*IT`, tagged `@Tag("perf")` | surefire / failsafe, `-Pperf` | as the test needs | `./mvnw verify -Pperf` |
 

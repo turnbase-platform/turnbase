@@ -21,13 +21,13 @@ operating it is a stated learning goal. The observability set is wired in
 | Component | Image | In-cluster ports | Depends on |
 |---|---|---|---|
 | **Frontend** | `turnbase/frontend` (nginx) | `8080` — the platform origin's edge: the shell document and its static assets, and a reverse proxy to the monolith (below) | Platform Monolith |
-| **Platform Monolith** | `turnbase/platform` | `8080` HTTP + WS + game assets, `8081` management | Postgres, Redis, MinIO |
-| **Game Host** | `turnbase/game-host` | `9090` gRPC, `8081` management | Redis, MinIO, Platform Monolith (to register), Sandbox launcher |
+| **Platform Monolith** | `turnbase/platform` | `8080` HTTP + WS + game assets, `8081` management | Postgres, Redis, Object store |
+| **Game Host** | `turnbase/game-host` | `9090` gRPC, `8081` management | Redis, Object store, Platform Monolith (to register), Sandbox launcher |
 | **Sandbox launcher** | `turnbase/game-sandbox` | none: it has no network, only a Unix socket shared with its Game Host. One per Game Host; in Kubernetes a sidecar in the same pod | — |
 | **PostgreSQL 16** | `postgres:16-alpine` | `5432` | — |
 | **Redis 7** | `redis:7-alpine` | `6379` | — |
-| **MinIO** | `pgsty/minio` (`IMP-GATE-73`) | `9000` S3 API, `9001` console | — |
-| MinIO init (`minio-init`) | `pgsty/mc` (`IMP-GATE-73`) | — | MinIO. Runs to completion, then exits |
+| **Object store** (`object-store`, SeaweedFS) | `chrislusf/seaweedfs` | `8333` S3 API. Its other ports listen inside the container only | — |
+| Object store init (`object-store-init`) | `pgsty/mc` (`IMP-GATE-73`) | — | Object store. Runs to completion, then exits |
 | Prometheus | `prom/prometheus` | `9090` | — |
 | Grafana | `grafana/grafana` | `3000` | Prometheus, Loki, Tempo |
 | Loki | `grafana/loki` | `3100` | — |
@@ -38,16 +38,10 @@ operating it is a stated learning goal. The observability set is wired in
 | Redis exporter | `oliver006/redis_exporter` | `9121` | Redis |
 | Monitor role init (`postgres-monitor-init`) | `postgres:16-alpine` | — | PostgreSQL. Makes the exporter's role on each start, then exits |
 
-**MinIO images come from the `pgsty` community fork, not from MinIO** (`IMP-GATE-73`). MinIO stopped
-publishing to Docker Hub (`IMP-GATE-52`), and by 2026-09-26 its `quay.io/minio/*` repositories no
-longer served anonymous pulls either, so upstream publishes no public image at all. `pgsty/minio` and
-`pgsty/mc` rebuild the same server and client from source on the same UBI-micro base, with the same
-entrypoint, `/data` layout and `MINIO_ROOT_*` variables. Every consumer — the compose file, the Helm
-chart and each Testcontainers `MinIOContainer` — pins the same `RELEASE.*` tag. Testcontainers'
-`MinIOContainer` accepts only the name `minio/minio`, so each Java pin declares
-`.asCompatibleSubstituteFor("minio/minio")`. MinIO is a local and test dependency only — production
-uses S3 ([`../api-design/file-uploads.md`](../api-design/file-uploads.md)) — so the fork never reaches a
-production path.
+**The object store is SeaweedFS** ([ADR-0028](../../decisions/0028-seaweedfs-behind-the-s3-contract.md)). The services use
+the S3 API only, so a cloud provider's store can take its place. Every consumer (compose, the chart, the integration tests)
+pins the same version and digest. The one-shot job uses `mc`, a client that works with any S3 store, from the `pgsty`
+community build (`IMP-GATE-73`). The stand-in for the remote backup store is still MinIO ([`backup-and-restore.md`](backup-and-restore.md)).
 
 ### Host port map
 
@@ -63,7 +57,8 @@ in-cluster map:
 | `9090` | Game Host gRPC (debugging with `grpcurl`) | `127.0.0.1` only |
 | `9091` | **Prometheus** — remapped, because `9090` is taken by the Game Host on the host network | `127.0.0.1` only |
 | `3000` | Grafana | all |
-| `5432`, `6379`, `9000`, `9001` | Postgres, Redis, MinIO API, MinIO console | `127.0.0.1` only |
+| `5432`, `6379` | Postgres, Redis | `127.0.0.1` only |
+| `9000` | Object store, S3 API (`8333` in the container). Browsers upload here with a signed URL | `127.0.0.1` only |
 
 `8081` carries the admin API as well as actuator: FR-ADM-001 requires the admin port to be "bound
 exclusively to localhost" and "never exposed on the internet-facing network interface", and
@@ -141,9 +136,9 @@ Out of Scope).
         ┌────────▼─────────┐
         │ Platform Monolith│───gRPC :9090──▶ Game Host
         └──┬────┬─────┬────┘                 │   │   │
-     :5432 │    │     │ :9000                │   │   │
+     :5432 │    │     │ :8333                │   │   │
      ┌─────▼─┐ ┌▼────┐ ┌▼──────┐             │   │   │
-     │  PG   │ │Redis│◀┤ MinIO │◀────────────┘   │   │
+     │  PG   │ │Redis│◀┤ Store │◀────────────┘   │   │
      └───────┘ └──▲──┘ └───────┘   artifacts     │   │
                   └────────────── session state ─┘   │
                                                      │
@@ -186,7 +181,7 @@ RDB snapshot" to "the last second", for one line of configuration.
 
 | # | Component | Ready when | Blocks |
 |---|---|---|---|
-| 1 | Postgres, Redis, MinIO | `pg_isready` / `PING` / `mc ready` | everything |
+| 1 | Postgres, Redis, Object store | `pg_isready` / `PING` / `GET /healthz` | everything |
 | 2 | Platform Monolith | Flyway complete, Postgres pool live, Redis reachable with the right eviction policy, `platform:sentinel` written | Game Host registration; all client traffic |
 | 3 | Game Host | sandbox launcher healthy (it is started first), Redis reachable, artifact store reachable, `Register` acknowledged by the monolith | game *sessions* only |
 | 4 | Prometheus, Loki, Tempo, Grafana, Promtail, Alertmanager, the two exporters | own probes | nothing |
@@ -194,7 +189,7 @@ RDB snapshot" to "the last second", for one line of configuration.
 ### The monolith's readiness must not depend on the Game Host
 
 `/actuator/health/readiness` on `8081` says whether this instance has started and is not draining. It
-reports no dependency at all; `/actuator/health` shows PostgreSQL, Redis and MinIO. Every instance uses the
+reports no dependency at all; `/actuator/health` shows PostgreSQL, Redis and the object store. Every instance uses the
 same three, so taking an instance out of the ingress because one of them is away would take all of them
 out, and a player would get a bare `502` instead of the platform's own `503 service-unavailable`
 ([`error-handling.md`](../api-design/error-handling.md)).
@@ -306,6 +301,7 @@ turnbase-platform/deploy/
 │   ├── docker-compose.backup-store.yml  # a stand-in for the remote store
 │   ├── initdb/
 │   │   └── 01-roles.sql              # FR-CRED-005 two-role split
+│   ├── object-store/                 # start.sh (keys and rights), init.sh (bucket), test.sh
 │   ├── sandbox/                      # copies of the launcher settings, seccomp and AppArmor profiles
 │   └── .env.example
 └── helm/turnbase/
@@ -314,6 +310,7 @@ turnbase-platform/deploy/
     ├── values-local.yaml
     ├── values-hosted.example.yaml    # hosted-environment.md
     ├── files/sandbox-seccomp.json    # another copy of the seccomp profile
+    ├── files/object-store/           # copies of start.sh and init.sh, compared by the render test
     └── templates/
         ├── platform-{deployment,service,ingress,configmap,secret,hpa}.yaml
         ├── frontend-{deployment,service,configmap}.yaml
@@ -321,11 +318,11 @@ turnbase-platform/deploy/
         ├── sandbox-node-profile.yaml     # DaemonSet: puts the seccomp profile on each node
         ├── postgres-{statefulset,service,pvc}.yaml
         ├── redis-{statefulset,service,configmap}.yaml
-        ├── minio-{statefulset,service}.yaml
+        ├── object-store-{statefulset,service,pvc,configmap,secret,init-job}.yaml
         └── observability/
 ```
 
-Postgres, Redis and MinIO are `StatefulSet`s with `PersistentVolumeClaim`s so a `helm upgrade` does
+Postgres, Redis and the object store are `StatefulSet`s with `PersistentVolumeClaim`s so a `helm upgrade` does
 not reset the database. They are in the chart rather than as chart dependencies. Each can be turned off in
 favour of one that somebody else runs ([`hosted-environment.md`](hosted-environment.md) §5).
 
@@ -376,7 +373,7 @@ variable, so no editing is needed; see
 sets the `turnbase_app` password at the same moment. Editing either in `.env` afterwards leaves the
 volume on the old one and the monolith fails authentication. `down -v` discards the volume, so the
 database is re-created and re-seeded (`make reset-db` keeps the volume and does not apply a
-password change). Redis and MinIO take their passwords from the environment on every start and need
+password change). Redis and the object store take their passwords from the environment on every start and need
 only a restart.
 
 ```bash
@@ -406,7 +403,7 @@ context, ingress-nginx on port 80, Helm 4.3). Run from `turnbase-platform`:
 
 # once: the git-ignored secrets file. Copy deploy/helm/turnbase/values-local.secrets.example.yaml to
 # values-local.secrets.yaml and fill every value except oauth.* with `openssl rand -hex 16`;
-# minio.appAccessKey must differ from minio.rootUser; auth.jwtKeySet is the JSON in the example's
+# the three access keys of objectStore must differ from each other; auth.jwtKeySet is the JSON in the example's
 # comment with `secret` from `openssl rand -base64 32`.
 
 # the images, from the merged `master` (the Java Dockerfiles copy a jar built outside the image, so
@@ -442,13 +439,13 @@ directory and pass its `/run/desktop/mnt/host/c/...` form (for `C:\Users\Me\turn
 `Running`/Ready, because liveness and readiness do not depend on Redis, but its log repeated
 `Redis health check failed` (the image defaults to the host name `redis`, the chart's Service is
 `turnbase-redis`) and it never registered. The chart now sets the Redis and artifact-store endpoints
-and a Secret holding only the Redis password and the scoped artifact pair, and advertises the pod IP
+and a Secret holding only the Redis password and its own key to the object store, and advertises the pod IP
 (`TURNBASE_GAMEHOST_ADVERTISED_ADDRESS` from `status.podIP`).
 
 Checks, in order:
 
 ```bash
-kubectl get pods                                  # every pod Running and ready; minio-init Completed
+kubectl get pods                                  # every pod Running and ready; object-store-init Completed
 kubectl exec turnbase-redis-0 -- redis-cli -a <redis.password> smembers hosts    # one host id
 kubectl exec turnbase-redis-0 -- redis-cli -a <redis.password> hget host:<id> address   # <pod IP>:9090
 PLATFORM_HOST=turnbase.localhost PLATFORM_URL=http://turnbase.localhost node .claude/skills/run-turnbase/driver.mjs game
@@ -467,44 +464,52 @@ from the IDE against them, which is what the `local` Spring profile's defaults i
 
 ### The bundle bucket is created by an init step, not by the application
 
-`turnbase.artifact-store.bucket` (§7.9) must exist before the monolith issues its first pre-signed
-URL. It is created by a one-shot `minio/mc` init container that runs to completion before the
-monolith starts — the `pgsty` community image, because MinIO no longer publishes one
-(`IMP-GATE-73`, §1):
+`turnbase.artifact-store.bucket` (§7.9) must exist before the monolith issues its first signed URL. The one-shot
+`object-store-init` makes it before the monolith starts ([`init.sh`](../../../turnbase-platform/deploy/compose/object-store/init.sh)).
+It also sets the bucket's rule for browsers: only a page of the platform's own origin may `PUT` to it. The script can run again
+on every `docker compose up`. Under Kubernetes the same script runs as a `Job`.
 
-```yaml
-minio-init:
-  image: pgsty/mc
-  depends_on: { minio: { condition: service_healthy } }
-  entrypoint: >
-    /bin/sh -c "
-    mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
-    mc mb --ignore-existing local/$$TURNBASE_ARTIFACT_STORE_BUCKET &&
-    mc anonymous set none local/$$TURNBASE_ARTIFACT_STORE_BUCKET &&
-    mc admin policy create local turnbase-app /policy/app-policy.json &&
-    mc admin user add local $$TURNBASE_ARTIFACT_STORE_ACCESS_KEY $$TURNBASE_ARTIFACT_STORE_SECRET_KEY &&
-    mc admin policy attach local turnbase-app --user $$TURNBASE_ARTIFACT_STORE_ACCESS_KEY"
+**Each service has a key of its own.** SeaweedFS reads the list of keys once, at its start, from a file that
+[`start.sh`](../../../turnbase-platform/deploy/compose/object-store/start.sh) writes from the environment into memory:
+
+| Key | Held by | May |
+|---|---|---|
+| `OBJECT_STORE_ADMIN_*` | The store and `object-store-init` | Everything |
+| `TURNBASE_ARTIFACT_STORE_*` | Platform Monolith | Read, write, list and delete in the bundle bucket |
+| `TURNBASE_GAMEHOST_ARTIFACT_STORE_*` | Game Host, which gets it as its own `TURNBASE_ARTIFACT_STORE_*` | Read under `artifacts/`, the backends it runs. It can neither list nor write |
+
+The store refuses to start, and says why, when a value is empty, holds a quote or a backslash, or when two services have the
+same access key. A changed key needs a restart of the store and of the service that uses it. A request without a known key is refused, so nobody can list the
+bucket or read an unpublished game.
+
+**Only the S3 port can be reached.** The other parts of SeaweedFS talk to each other without a password, so they listen on
+`127.0.0.1` inside the container. **Uploads stop before the disk is full:** at less than `OBJECT_STORE_MIN_FREE` (2 GiB) of free
+space the store refuses writes, still serves the games it has, and leaves room for PostgreSQL on the same disk.
+`deploy/compose/object-store/test.sh` checks the keys, the ports and the refusals on a store of its own in about a minute;
+`ObjectStoreCredentialScopeTest` fails the build when a service is given another one's key.
+
+### An existing stack after the change of store
+
+Until `IMP-M23-02` the games were in MinIO, in the volume `minio-data`. SeaweedFS cannot read those files, and the database still
+lists the games, so the seeder logs an `ERROR` for each. Two ways out:
+
+- **Start afresh** with `docker compose down -v`. This deletes every account, room and game of that stack, and the next start seeds it again.
+- **Copy the files.** Start the old store beside the new one, then copy with `mc`:
+
+```bash
+# from turnbase-platform/deploy/compose, with the new stack running. PROJECT is its compose project name.
+PROJECT=compose; set -a; . ./.env; set +a
+docker run -d --rm --name old-store --network ${PROJECT}_default -v ${PROJECT}_minio-data:/data \
+  -e MINIO_ROOT_USER=copy -e MINIO_ROOT_PASSWORD=copy-the-games pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
+docker run --rm --network ${PROJECT}_default -e OBJECT_STORE_ADMIN_ACCESS_KEY -e OBJECT_STORE_ADMIN_SECRET_KEY \
+  --entrypoint /bin/sh pgsty/mc:RELEASE.2026-09-16T00-00-00Z -ec '
+    mc alias set old http://old-store:9000 copy copy-the-games
+    mc alias set new http://object-store:8333 "$OBJECT_STORE_ADMIN_ACCESS_KEY" "$OBJECT_STORE_ADMIN_SECRET_KEY"
+    mc mirror old/turnbase-bundles/bundles   new/turnbase-bundles/incoming
+    mc mirror old/turnbase-bundles/unpacked  new/turnbase-bundles/published
+    mc mirror old/turnbase-bundles/artifacts new/turnbase-bundles/artifacts'
+docker stop old-store
 ```
-
-Under Kubernetes the same commands run as a `Job` with the chart's `minio` credentials (the policy
-comes from a `ConfigMap` rendered from `minio.bucket`).
-
-**The applications never hold the root account** (`IMP-M10-21`). The last three commands create the
-scoped service credential: a MinIO user whose only policy (`turnbase-app`) allows
-`s3:ListBucket`/`s3:GetBucketLocation` on the bundle bucket and `s3:GetObject`/`s3:PutObject`/
-`s3:DeleteObject` on its objects, and nothing on any other bucket or on the admin API. The monolith
-and the Game Host receive that pair as `TURNBASE_ARTIFACT_STORE_ACCESS_KEY`/`_SECRET_KEY`; the root
-pair (`MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD`) reaches only the MinIO server and this init step.
-Every `mc admin` command is idempotent, so the job still runs on each `docker compose up`.
-`ObjectStoreCredentialScopeTest` in `turnbase-platform` fails the build if an application setting is
-pointed back at the root variables or the policy widens beyond the bucket.
-
-`--ignore-existing` makes the step idempotent, which matters because it runs on every
-`docker compose up` and a second run must not fail the stack. `mc anonymous set none` is explicit
-rather than relying on the default: a bundle bucket that is publicly listable exposes every
-unpublished game version, and the published-assets route
-([`../game-frontend/game-asset-serving.md`](../game-frontend/game-asset-serving.md) §4) serves through
-the monolith precisely so the bucket never needs to be public.
 
 **The application asserts, it does not create.** On startup the monolith checks the bucket exists and
 fails with a message naming `TURNBASE_ARTIFACT_STORE_BUCKET` if it does not — the same posture
@@ -528,7 +533,7 @@ official games (`IMP-M22-12`).
 | Seeded | Content |
 |---|---|
 | Users | `alice`, `bob`, `carol`, `dave` — password `password`; `alice`↔`bob` friends, `carol`→`alice` request pending |
-| Games | The official games, `badge = 'OFFICIAL'`, `owner_user_id = NULL`, one `ACTIVE` version each with a real bundle in MinIO — one game per `<gameId>.zip` in `turnbase.seed.bundles-dir`, below |
+| Games | The official games, `badge = 'OFFICIAL'`, `owner_user_id = NULL`, one `ACTIVE` version each with a real bundle in the object store — one game per `<gameId>.zip` in `turnbase.seed.bundles-dir`, below |
 | Rooms | None. A room is cheap to create through the UI, and a seeded room in `LOBBY` would be collected by the idle sweep 30 minutes later, which reads in the logs like a defect |
 | Notifications | One of each type in §3 of [`../platform/data-model-notifications.md`](../platform/data-model-notifications.md) **except `ROOM_INVITATION`, `GAME_APPROVED`, `GAME_REJECTED` and `BUNDLE_VALIDATION_COMPLETE`**. `ROOM_INVITATION`'s subject is a `room_invitation` row, and `room_invitation.room_id` is a `NOT NULL` foreign key to `room`, which the row above deliberately seeds none of; manufacturing one anyway would need either a live `LOBBY` room (the exact idle-sweep outcome the row above avoids) or a `CLOSED` one carrying a still-pending invitation, a combination the running system can never produce itself — `room_invitation` rows are deleted at closure (`data-model-notifications.md` §6, FR-INV-008). `GAME_APPROVED`/`GAME_REJECTED` can only be produced by [`../api-design/admin-rest-api.md`](../api-design/admin-rest-api.md) §5.3/§5.4 deciding an open `game_review` row, and nothing in the platform ever inserts one — that row comes from FR-PRV-004 (`admin-tooling.md`, the game owner's submit-for-review action), which `admin-rest-api.md` §7 explicitly disclaims building and which no work item has yet claimed. `BUNDLE_VALIDATION_COMPLETE` goes to the *uploader* (`file-uploads.md`), and the only uploader in v1 is the admin listener — user uploads are not open yet (`bundle-format.md` §1.1) — which has no user to notify; no code path produces the type today either, so a seeded one would be state the running system cannot reach (`IMP-GATE-72`). The remaining four (`FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`, `FRIEND_REQUEST_DECLINED`, `FRIEND_ADDED`) are enough for the center to not be empty on first login, and are seeded as one story: `carol`'s pending request to `alice` (`FRIEND_REQUEST`, subject = that request); `bob`'s accepted request to `alice` (`FRIEND_REQUEST_ACCEPTED` to `bob`, `FRIEND_ADDED` to `alice`); `dave`'s request to `alice`, declined (`FRIEND_REQUEST_DECLINED` to `dave`), which leaves nothing but its notification. Payloads are `{userId, username}` of the *other* party, as `social.SocialRepository` writes them; `GAME_APPROVED`/`GAME_REJECTED` seeding belongs with whichever item builds FR-PRV-004 and the review queue it feeds |
 
@@ -538,7 +543,7 @@ make seed         # re-run seeds only
 ```
 
 **The seeder drives the real upload pipeline; it does not write rows and objects by hand.** Writing a
-ZIP to MinIO and inserting an `ACTIVE` `game_version` row would skip the unpack step, so
+ZIP to the store and inserting an `ACTIVE` `game_version` row would skip the unpack step, so
 `/g/{gameId}/{version}/` would never exist: `make seed` succeeds, the catalog lists the game,
 `/play/{sessionId}` renders, and the iframe 404s on its entry point. That is precisely the "lists and
 cannot start" outcome — a worse first experience than an empty catalog — arrived at by the seeder
@@ -546,7 +551,7 @@ being *convenient*.
 
 **The "real pipeline" rule above is about games, and only games.** Users, the friendship, the pending request and the notifications are plain idempotent SQL against fixed UUIDs (`ON CONFLICT DO NOTHING`), as the paragraph opening this section says — no feature's service is called, so none has to expose a seeding entry point (`IMP-GATE-72`). Passwords are hashed with the application's own `PasswordEncoder` bean (Argon2id, `input-validation.md` § Argon2id cost parameters), never a precomputed string, so a change to the parameters cannot leave a seeded account that cannot log in.
 
-So the runner calls the same request-slot → PUT → confirm → validate → activate path a developer
+So the runner calls the same request-slot → store → confirm → validate → activate path a developer
 would ([`../manifest/bundle-format.md`](../manifest/bundle-format.md)), against fixed UUIDs and with
 `ON CONFLICT DO NOTHING` semantics on the game row. It is slower than inserting rows and it means
 `make seed` exercises the upload pipeline on every developer machine, every day — which is the second
@@ -566,10 +571,16 @@ is the only place a stable id can live. For each file the seeder:
    than the active one is *not* applied on a later start; `make reset-db` is how a developer re-seeds
    a changed bundle. (Phase A's ordering check would `422` an equal or lower version anyway; skipping
    is what keeps a second start quiet rather than an error in the log);
-3. otherwise drives slot → `PUT` to the slot's pre-signed URL → confirm → poll the version resource
+3. otherwise drives slot → write the bundle under the slot's key → confirm → poll the version resource
    until `ACTIVE` or `FAILED`, in-process through `upload.VersionUploadService` with
    `arrivedViaAdminListener = true` — the seeder *is* the official deployment path (E4,
-   `bundle-format.md` §1.1). `FAILED` fails the runner and prints the version's `errors`.
+   `bundle-format.md` §1.1). `FAILED` fails the runner and prints the version's `errors`. The write goes
+   through the platform's own connection to the store: a signed URL names the store as a browser sees it, and
+   that address leads nowhere from inside the platform's container.
+
+**A game whose files are gone is reported, not repaired.** For a file it skips in step 2 the seeder looks for the active
+version's `backend.jar` in the store. When it is missing, the log has one `ERROR` with the game, the version and a pointer to
+§5 *An existing stack after the change of store*. The platform starts all the same.
 
 An unset or empty directory seeds no games and logs one `INFO` line saying so; it is not an error. The
 directory is **empty until `IMP-M3-10`** ships the first official game, and that item — which is the
@@ -785,7 +796,7 @@ set inconsistently.
 for `Register`/`Heartbeat`/`ReportContexts`/`Deregister` (§2's `gRPC :8080` edge — the registry service
 shares the monolith's HTTP listener rather than opening a second port). The default follows §2's
 `<service-name>:<port>` convention for every other compose dependency (`postgres:5432`, `redis:6379`,
-`minio:9000`); under Kubernetes it resolves to the Platform Monolith's Service DNS name instead. No
+`object-store:8333`); under Kubernetes it resolves to the Platform Monolith's Service DNS name instead. No
 TLS, per §2's "one network, flat."
 
 **Platform side — the Orchestration Service** (`IMP-GATE-87`). These are the monolith's own properties;
@@ -854,10 +865,11 @@ live owner), so at two or more replicas a client retries it and the round-robin 
 | `spring.data.redis.password` | **no default** — secret, `secrets-and-configuration.md` § Redis (`TURNBASE_REDIS_PASSWORD`) | `SPRING_DATA_REDIS_PASSWORD` |
 | `spring.data.redis.username` | *(unset)* | `SPRING_DATA_REDIS_USERNAME` |
 | `spring.data.redis.ssl.enabled` | `false` | `SPRING_DATA_REDIS_SSL_ENABLED` |
-| `turnbase.artifact-store.endpoint` | `http://minio:9000` | `TURNBASE_ARTIFACT_STORE_ENDPOINT` |
+| `turnbase.artifact-store.endpoint` | `http://object-store:8333` | `TURNBASE_ARTIFACT_STORE_ENDPOINT` |
+| `turnbase.artifact-store.public-endpoint` | *(unset: the endpoint above)*; compose sets `http://localhost:9000`. The store's address as a browser sees it, used in signed upload URLs only | `TURNBASE_ARTIFACT_STORE_PUBLIC_ENDPOINT` |
 | `turnbase.artifact-store.bucket` | `turnbase-bundles` | `TURNBASE_ARTIFACT_STORE_BUCKET` |
-| `turnbase.artifact-store.region` | `us-east-1`; MinIO accepts any | `TURNBASE_ARTIFACT_STORE_REGION` |
-| `turnbase.artifact-store.access-key` / `secret-key` | **no default** — the scoped service credential, never the MinIO root pair (§5, `secrets-and-configuration.md` § MinIO / S3) | `TURNBASE_ARTIFACT_STORE_ACCESS_KEY` / `TURNBASE_ARTIFACT_STORE_SECRET_KEY` |
+| `turnbase.artifact-store.region` | `us-east-1`; SeaweedFS accepts any | `TURNBASE_ARTIFACT_STORE_REGION` |
+| `turnbase.artifact-store.access-key` / `secret-key` | **no default** — each service's own key, never the store's admin pair (§5, `secrets-and-configuration.md` § Object store) | `TURNBASE_ARTIFACT_STORE_ACCESS_KEY` / `TURNBASE_ARTIFACT_STORE_SECRET_KEY` |
 | `management.server.port` | `8081` | `MANAGEMENT_SERVER_PORT` |
 | `management.server.address` | **unset**, both profiles (§1 — compose restricts by publishing the port to `127.0.0.1` on the host, not by the app's own bind address) | `MANAGEMENT_SERVER_ADDRESS` |
 | `logging.level.root` | `INFO` | `LOGGING_LEVEL_ROOT` |
@@ -919,7 +931,7 @@ Credentials are **not** in this table. They are in
 | Category | Dependencies | How |
 |---|---|---|
 | **Unit** | none | Mocked boundaries. No Postgres, no Redis, no Spring context where avoidable |
-| **Integration** | real Postgres, Redis, MinIO | Testcontainers with `@ServiceConnection`. Not the compose stack — a test that needs a stack somebody started by hand is a test that fails on a clean machine |
+| **Integration** | real Postgres, Redis, SeaweedFS | Testcontainers with `@ServiceConnection`. Not the compose stack — a test that needs a stack somebody started by hand is a test that fails on a clean machine |
 | **E2E** | full stack | The compose stack, exercised over real HTTP and WebSocket clients. No browser (FR-CICD-005) |
 
 ```bash

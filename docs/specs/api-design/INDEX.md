@@ -37,7 +37,7 @@ These specifications cover the HTTP REST API, WebSocket protocol, and SSE channe
 - No URL versioning — evolution via new routes + `Deprecation`/`Sunset` headers (RFC 8594)
 - RFC 9457 Problem Details for all error responses
 - Offset-based 1-indexed pagination with typed query param filtering backed by hand-written `JdbcClient` SQL (no JPA/Hibernate anywhere in `turnbase-platform`)
-- Pre-signed URL flow for game bundle uploads (MinIO in dev/test via Testcontainers, S3 in production)
+- Pre-signed URL flow for game bundle uploads (SeaweedFS locally and in tests, a provider's S3 store in the cloud)
 - Single multiplexed STOMP-over-WebSocket per client for game and lobby real-time events
 - Game effects are routed by destination, not filtered on the client: `broadcast` → session topic, `send_to_team` → membership-validated team topic, `send_to_player` → per-user queue (NFR-SEC-002)
 - A client attaching to a game session catches up by asking the **game backend** for its current view (read-only `resync`), not by replaying a platform-held effect journal
