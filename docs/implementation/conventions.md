@@ -295,7 +295,7 @@ serialization component of `game-host-internals.md` §3.6 — consumed by `turnb
 bridge and by the harness (and, as a follow-up, `turnbase-platform`'s serializability analysis). A
 change to it is a `turnbase-sdk` change first, published and pinned before any consumer moves.
 
-**Released state (ADR-0022, `IMP-M21-04`/`05`/`11`).** Jars carry groupId `io.github.turnbase-platform` and are served from each producer's GitHub Pages Maven repository (`https://turnbase-platform.github.io/turnbase-common/maven/`, `…/turnbase-sdk/maven/`); the FE GDK `@turnbase-platform/gdk` is the `npm pack` tarball on the `turnbase-sdk` GitHub Release, depended on by URL. Consumers declare the `<repository>` they need and pin `0.1.0`; the tag workflow publishes with `GITHUB_TOKEN` only. Resolution is anonymous: no workflow clones a producer, and no repository holds a secret other than the built-in `GITHUB_TOKEN`.
+**Released state (ADR-0022, `IMP-M21-04`/`05`/`11`).** Jars carry groupId `io.github.turnbase-platform` and are served from each producer's GitHub Pages Maven repository (`https://turnbase-platform.github.io/turnbase-common/maven/`, `…/turnbase-sdk/maven/`); the FE GDK `@turnbase-platform/gdk` is the `npm pack` tarball on the `turnbase-sdk` GitHub Release, depended on by URL. Consumers declare the `<repository>` they need and pin a release (common `0.1.0`, sdk `0.2.0`); the tag workflow publishes with `GITHUB_TOKEN` only. Resolution is anonymous: no workflow clones a producer, and no repository holds a secret other than the built-in `GITHUB_TOKEN`.
 
 **Consumers pin an exact released version**, through a property:
 

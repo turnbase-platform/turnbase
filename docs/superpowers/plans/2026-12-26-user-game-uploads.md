@@ -457,3 +457,17 @@ All of it is in `turnbase-sdk`'s `bundle-validator`, package `io.turnbase.bundle
 - Both games build without `--minify` and declare the four manifest keys. The released 0.1.0 validator must still accept them, because the platform uses it until 0.2.0 is released.
 - `bundle-format.md`, `manifest-schema.md`, `test-harness.md`, the SDK's `README.md` and `ARCHITECTURE.md`.
 - CI green on three repositories, refs bumped, `check-corpus.py` clean.
+
+---
+
+# Part 4: steps for M23-04
+
+### Task 12: `BundleCheck`, one check for the SDK and the platform (owner's decision, 2026-12-26)
+
+- `turnbase-sdk`, `io.turnbase.bundle.scan.BundleCheck`: size, then validity, then the content rules, with one `Result.passed()`. `turnbase-check.jar`, the harness and the scan worker all call `run(bundle, limits, upload)`.
+- The limits are part of the check, not settings: `Limits.USER_GAME` (64 MB, 256 MB unpacked) and `Limits.OFFICIAL_GAME` (256 MB, 1 GB unpacked). The platform's `turnbase.uploads.max-*` keys for archives go away when the worker is built, and `bundle-format.md` section 2.3 and section 8 with them.
+- `Upload` carries what only the platform knows: the supported SDK versions, the announced version, and whether the game may use `runtime: "jvm"`. Without it the result names what was not checked.
+- `CheckedBundles`, bundles with a known result, are published as the module's `tests` JAR. The worker's test must get the same results.
+- Release `turnbase-sdk` 0.2.0. The platform moves to it together with the worker.
+
+Steps for the worker follow once the owner has confirmed where its code lives.

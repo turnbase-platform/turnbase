@@ -587,7 +587,7 @@ of the design. The plan holds the steps of the first two items; every later item
 - **Depends on:** `IMP-M23-01` to `IMP-M23-12`
 - **Read first:** the design, §2; ADR-0023; ADR-0027
 - **Satisfies:** ADR-0027 decision 11
-- **Done when:** the hostile game runs against the production profile locally and reaches nothing outside its sandbox; reviews of the scan worker, the upload path, the administration page and the sandbox are written down, with who did them and that they are not independent; no serious finding is open; then uploads are on in the production profile and the switch is shown to work both ways.
+- **Done when:** the hostile game runs against the production profile locally and reaches nothing outside its sandbox; reviews of the scan worker, the upload path, the administration page and the sandbox are written down, with who did them and that they are not independent; no serious finding is open; `bundle.runtime.trust` (`bundle-format.md` E4), which today lets only official games use the one runtime there is, accepts users' games; then uploads are on in the production profile and the switch is shown to work both ways.
 
 ---
 

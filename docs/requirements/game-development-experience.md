@@ -98,7 +98,7 @@ This document defines the requirements for the Game Development Kit (GDK), game 
 | FR-BUNDLE-003 | Backend component — JVM | For JVM games, the backend component is a single fat JAR containing the game's compiled code and all non-GDK dependencies. | Must |
 | FR-BUNDLE-004 | Frontend component | The frontend component is a build output directory containing JavaScript, CSS, and asset files. The manifest declares the JS entry point. | Must |
 | FR-BUNDLE-005 | Info document | The bundle may optionally include a Markdown document providing game information and rules. The manifest declares the path to this document. If not provided, the game's short description (from the manifest) is displayed on the game detail page. | Should |
-| FR-BUNDLE-006 | Bundle size limit | The total bundle size must not exceed 64 MB for a user's upload, or 256 MB for an official game. The platform rejects bundles exceeding this limit. This limit is configurable at the platform level. | Must |
+| FR-BUNDLE-006 | Bundle size limit | The total bundle size must not exceed 64 MB for a user's upload, or 256 MB for an official game. The platform rejects bundles exceeding this limit. The limit is part of the shared upload check, so the SDK's command and the platform cannot differ. | Must |
 | FR-BUNDLE-007 | Language-agnostic structure | The archive structure must not be specific to any backend language. The manifest's `runtime` field determines how the platform interprets the backend component. Future runtimes (Python, Go, etc.) use the same archive structure with different backend content. | Must |
 
 ### Manifest Schema
@@ -125,7 +125,7 @@ This document defines the requirements for the Game Development Kit (GDK), game 
 | FR-UPLOAD-004 | Entry class validation — JVM | For JVM bundles, the platform must verify that the declared entry class exists in the submitted JAR and implements the `TurnBaseGame` interface. | Must |
 | FR-UPLOAD-005 | GDK class conflict check | The platform must verify that the submitted JAR does not contain GDK API classes. If GDK classes are detected, the upload is rejected with an error explaining that the GDK API must be declared as a `provided`/`compileOnly` dependency. | Must |
 | FR-UPLOAD-006 | Version validation | The platform must verify that the submitted version is strictly higher than the current active version, as defined in `game-catalog.md` FR-GAME-009. | Must |
-| FR-UPLOAD-007 | Bundle size validation | The platform must reject bundles exceeding the configured size limit: by default 64 MB for a user's upload and 256 MB for an official game. A user's bundle may unpack to at most 256 MB. | Must |
+| FR-UPLOAD-007 | Bundle size validation | The platform must reject bundles exceeding the size limit: 64 MB for a user's upload and 256 MB for an official game. A user's bundle may unpack to at most 256 MB. | Must |
 | FR-UPLOAD-008 | Detailed error reporting | When validation fails, the platform must return a detailed error report listing all validation failures with human-readable descriptions. Multiple errors may be reported in a single response. | Must |
 | FR-UPLOAD-009 | CLI upload | Game developers can upload game bundles via a CLI tool or API endpoint, enabling integration with CI/CD pipelines. This requires API token authentication. | Could |
 
@@ -196,7 +196,7 @@ not a presentation detail (see FR-ASSET-001). Realized by
 | NFR-UPLOAD-001 | Performance | Bundle upload and validation must complete within a reasonable time for bundles up to the size limit. | < 30s for a 64 MB bundle, without the time spent waiting in the queue | Should |
 | NFR-UPLOAD-002 | Security | Uploaded game JARs are treated as untrusted code. The upload pipeline must not execute any code from the bundle during validation. Static analysis and metadata inspection only. | No code execution during validation | Must |
 | NFR-COMPAT-001 | Compatibility | The GDK API must maintain backward compatibility within the same major version, **effective from the v1.0.0 release**. Games built against GDK API v1.x must run on any platform supporting GDK API v1.y where y ≥ x. During the pre-release period (0.x), the API is unstable and may introduce breaking changes between versions without a major bump; this carve-out lapses at v1.0.0. Cross-major-version compatibility strategy is deferred to a future specification. | Same major version (from v1.0.0) | Must |
-| NFR-SIZE-001 | Limits | Maximum game bundle size | 64 MB for user uploads, 256 MB for official games (configurable) | Must |
+| NFR-SIZE-001 | Limits | Maximum game bundle size | 64 MB for user uploads, 256 MB for official games | Must |
 
 ---
 
