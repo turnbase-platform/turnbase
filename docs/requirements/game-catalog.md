@@ -60,7 +60,7 @@
 
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
-| FR-GAME-001 | Upload new game | A Registered User can upload a new game from their profile page. The upload form and technical upload mechanism are deferred to the Game SDK specification. | Must |
+| FR-GAME-001 | Upload new game | A Registered User can upload a new game from the "My games" page. The upload form and technical upload mechanism are deferred to the Game SDK specification. | Must |
 | FR-GAME-002 | Required metadata | Every game must have the following metadata at creation and update: title, short description (max 100 characters), team templates (see game-rooms.md FR-TEAM-001 — min/max player counts are derived from these), AI (bot) support (boolean), spectator role support (boolean),, and at least one tag. A game that implements an existing game may also credit its original authors (optional; manifest `credits`). | Must |
 | FR-GAME-003 | Tags | A game may have up to 10 tags. Each tag is free-form text, max 24 characters. Tags are set by the game developer. | Must |
 | FR-GAME-004 | Optional Markdown info doc | A game may optionally provide a Markdown document as its info/rules page. This field is not required. | Should |
@@ -69,11 +69,11 @@
 | FR-GAME-007 | Private room creation | When a game is private, only the owner can create rooms for it. Players who are invited to or join such a room may play the game regardless of its private status. | Must |
 | FR-GAME-008 | Update game metadata | The owner can update title, short description, and the Markdown info doc at any time without uploading a new version. All other metadata (team templates, AI support, spectator support, tags) is part of the game implementation and can only change via a new version upload. | Must |
 | FR-GAME-009 | Version format | Game versions follow the `x.y.z` format (numeric segments only). The current version is set by the developer on each upload. Each new version must be strictly higher than the current one, with segments compared as integers left to right (major, then minor, then patch) — e.g. `1.10.0 > 1.9.0`. The platform rejects uploads where the submitted version is equal to or lower than the current active version. | Must |
-| FR-GAME-010 | Single active version | Only one version of a game is active at a time. When a new version is uploaded, it becomes the active version immediately. All new rooms use the active version. | Must |
+| FR-GAME-010 | Single active version | Only one version of a game is active at a time. A new version becomes active once it has passed the scan (`game-development-experience.md` FR-SCAN-001) and, for a game in the catalogue, once a person has approved it (FR-GAME-014). New rooms use the active version; a room keeps the version it was created with. | Must |
 | FR-GAME-011 | Old version lifecycle | The previous version is retained as long as any rooms are actively using it. Once all rooms on the previous version have ended, that version is discarded. | Must |
 | FR-GAME-012 | Delete game | The owner can delete a game. Deletion is a soft-delete: the game record is retained to preserve game history entries but is no longer accessible via the catalog or detail page. | Must |
 | FR-GAME-013 | Delete with active rooms | Deletion follows the same lifecycle as a version change: the game continues to run in any active rooms until those rooms end. No new rooms can be created after deletion. | Must |
-| FR-GAME-014 | Verified status reset | When a game owner uploads a new version, the game's Verified status is automatically cleared. Re-verification requires a new administrative action. | Must |
+| FR-GAME-014 | Updates of a Verified game wait for review | A new version of a Verified game that passed the scan waits for review. Until a person approves it, the approved version stays active and the game keeps its badge and its place in the catalogue. A new upload replaces a version that is still waiting. Replaces the former rule, which cleared the badge on every upload (ADR-0027); the code follows it until `IMP-M23-06`. | Must |
 
 ---
 
@@ -82,7 +82,7 @@
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
 | FR-UPROF-001 | Uploaded games tab | The user profile page must include a section or tab listing the user's uploaded games. | Must |
-| FR-UPROF-002 | Own profile view | When viewing their own profile, a Registered User sees all their uploaded games (both public and private), an upload button, and management actions (edit, delist/publish, delete) per game. | Must |
+| FR-UPROF-002 | Own profile view | When viewing their own profile, a Registered User sees all their uploaded games (both public and private), and a link to the "My games" page, which has the upload button and the management actions (edit, delist/publish, delete). | Must |
 | FR-UPROF-003 | Other user profile view | When viewing another user's profile, only that user's public games are shown. If they have no public games, the section is visible but shows an empty state message. | Must |
 | FR-UPROF-004 | Profile game link | Each game in the uploaded games section links to that game's detail page. | Must |
 
@@ -108,7 +108,7 @@
 |----|-------------|
 | CON-001 | Frontend must be implemented in React 19 with TypeScript. |
 | CON-002 | All catalog filtering, searching, and sorting is server-side; client-side filtering is not acceptable. |
-| CON-003 | Official and Verified status can only be set by an administrator via internal tooling — no platform UI is provided for this. |
+| CON-003 | Official and Verified status can only be set by an administrator, through the internal administration page or API (`admin-tooling.md` FR-ADM-003). The public site has no control for it. |
 | CON-004 | The game upload form and technical upload mechanism (JAR / JS bundle structure) are not defined here; they are deferred to the Game SDK specification. |
 | CON-005 | Version format is strictly `x.y.z` with numeric segments only. |
 

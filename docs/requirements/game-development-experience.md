@@ -2,10 +2,10 @@
 
 This document defines the requirements for the Game Development Kit (GDK), game packaging, upload pipeline, and local development workflow. It specifies what the platform provides to game developers and the constraints on game bundles.
 
-> **Current scope ([ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md)):** the platform hosts
-> **official Java games only**, and uploads of game backends are closed. Not because official games are trusted,
-> since no game is, but because the gVisor sandbox that makes a stranger's game safe to run has not
-> been reviewed independently (`IMP-M22-08`). The upload and packaging requirements
+> **Current scope ([ADR-0027](../decisions/0027-user-game-uploads.md)):** the platform hosts
+> **official Java games only**, and uploads by users are closed until `IMP-M23-13` is done. Not because official games are
+> trusted, since no game is, but because scanning, reports, sanctions and the security reviews that uploads need are still
+> being built (milestone M23). The upload and packaging requirements
 > below describe the full target design; today they apply to the official deployment path and to frontend assets.
 > Backends in other languages need a GDK and a runtime inside the sandbox; neither exists.
 
@@ -98,7 +98,7 @@ This document defines the requirements for the Game Development Kit (GDK), game 
 | FR-BUNDLE-003 | Backend component — JVM | For JVM games, the backend component is a single fat JAR containing the game's compiled code and all non-GDK dependencies. | Must |
 | FR-BUNDLE-004 | Frontend component | The frontend component is a build output directory containing JavaScript, CSS, and asset files. The manifest declares the JS entry point. | Must |
 | FR-BUNDLE-005 | Info document | The bundle may optionally include a Markdown document providing game information and rules. The manifest declares the path to this document. If not provided, the game's short description (from the manifest) is displayed on the game detail page. | Should |
-| FR-BUNDLE-006 | Bundle size limit | The total bundle size must not exceed 256 MB. The platform rejects bundles exceeding this limit. This limit is configurable at the platform level. | Must |
+| FR-BUNDLE-006 | Bundle size limit | The total bundle size must not exceed 64 MB for a user's upload, or 256 MB for an official game. The platform rejects bundles exceeding this limit. This limit is configurable at the platform level. | Must |
 | FR-BUNDLE-007 | Language-agnostic structure | The archive structure must not be specific to any backend language. The manifest's `runtime` field determines how the platform interprets the backend component. Future runtimes (Python, Go, etc.) use the same archive structure with different backend content. | Must |
 
 ### Manifest Schema
@@ -119,15 +119,38 @@ This document defines the requirements for the Game Development Kit (GDK), game 
 
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
-| FR-UPLOAD-001 | Web UI upload | Game developers can upload game bundles through the platform's web UI on their profile page, as established in `game-catalog.md` FR-GAME-001. | Must |
+| FR-UPLOAD-001 | Web UI upload | Game developers can upload game bundles through the platform's "My games" page, as established in `game-catalog.md` FR-GAME-001. | Must |
 | FR-UPLOAD-002 | Manifest validation | On upload, the platform must validate the manifest against the expected schema. Missing required fields, invalid types, or malformed values result in rejection with a detailed error message. | Must |
 | FR-UPLOAD-003 | Structure validation | On upload, the platform must verify that the backend and frontend entry points declared in the manifest exist within the bundle. | Must |
 | FR-UPLOAD-004 | Entry class validation — JVM | For JVM bundles, the platform must verify that the declared entry class exists in the submitted JAR and implements the `TurnBaseGame` interface. | Must |
 | FR-UPLOAD-005 | GDK class conflict check | The platform must verify that the submitted JAR does not contain GDK API classes. If GDK classes are detected, the upload is rejected with an error explaining that the GDK API must be declared as a `provided`/`compileOnly` dependency. | Must |
 | FR-UPLOAD-006 | Version validation | The platform must verify that the submitted version is strictly higher than the current active version, as defined in `game-catalog.md` FR-GAME-009. | Must |
-| FR-UPLOAD-007 | Bundle size validation | The platform must reject bundles exceeding the configured size limit (default 256 MB). | Must |
+| FR-UPLOAD-007 | Bundle size validation | The platform must reject bundles exceeding the configured size limit: by default 64 MB for a user's upload and 256 MB for an official game. A user's bundle may unpack to at most 256 MB. | Must |
 | FR-UPLOAD-008 | Detailed error reporting | When validation fails, the platform must return a detailed error report listing all validation failures with human-readable descriptions. Multiple errors may be reported in a single response. | Must |
 | FR-UPLOAD-009 | CLI upload | Game developers can upload game bundles via a CLI tool or API endpoint, enabling integration with CI/CD pipelines. This requires API token authentication. | Could |
+
+### Scanning Uploaded Games
+
+Decided in [ADR-0027](../decisions/0027-user-game-uploads.md). The scan is a signal for people and never the security boundary: the gVisor
+sandbox and the separate game origin are. Built by milestone M23.
+
+| ID | Title | Description | Priority |
+|----|-------|-------------|----------|
+| FR-SCAN-001 | Scan before play | Every uploaded version, official or not, is scanned before anybody can play it. | Must |
+| FR-SCAN-002 | Separate workers | Scans run in worker processes apart from the platform. A worker has no route to the internet, no login keys and no admin password, and its database role and storage key reach only what a scan needs. The platform never opens an uploaded archive. | Must |
+| FR-SCAN-003 | A lasting queue | A version waiting for a scan is recorded in the database, so the queue survives a restart of the platform and of every worker. Oldest first. | Must |
+| FR-SCAN-004 | One worker per version | Only the worker that holds a version's lease may write its result. A worker whose lease expired cannot overwrite a newer result. | Must |
+| FR-SCAN-005 | Crashing scans end | A version whose scan crashed three times fails with "We could not scan this file" and raises an alert. | Must |
+| FR-SCAN-006 | Status, not position | The owner sees the status of each version: uploading, waiting for scan, scanning, did not pass, live, waiting for review, paused or taken down. A place in the queue is not shown. | Must |
+| FR-SCAN-007 | Limits per account | An upload needs an account that is at least 14 days old, no other upload in progress, at least one hour since the start of the account's last upload scan, and no active upload block. An account has at most 10 games. All values are configuration; the two times are 0 in the local stack. A refusal says when the user can upload again. | Must |
+| FR-SCAN-008 | Public rules and command | Every rule is published with its number, reason, an example and its result. Developers can run the same scan with a command, from the same rule file with the same version number. | Must |
+| FR-SCAN-009 | Three results | A rule results in FAIL (blocks the version), REVIEW (shown to the developer and the reviewer) or INFO. A rule may be FAIL only when it cannot hit an honest game by accident. Each finding names the rule, the file and how to fix it. | Must |
+| FR-SCAN-010 | Backend allowlist | A game backend may use only the listed Java packages, the SDK, Jackson's annotations and its own classes, checked in the bytecode. Reflection, method handles, threads, class loading, native code and reading the environment are FAIL. | Must |
+| FR-SCAN-011 | Readable frontend | Minified frontend code is FAIL, measured by a published formula. Code that hides its logic is REVIEW. | Must |
+| FR-SCAN-012 | Declarations | The manifest declares an age rating, content warnings, a licence and credits for third-party assets. A missing declaration is FAIL. | Must |
+| FR-SCAN-013 | Differences shown | The reviewer of an update sees what changed since the last approved version: packages, outside addresses and file types. | Must |
+| FR-SCAN-014 | Pinned backend | The hash of the scanned backend JAR is stored and compared before every start. A mismatch refuses the start and raises an alert. | Must |
+| FR-SCAN-015 | Rescans | Versions of popular or rising games are scanned again when the last scan is over 30 days old or used older rules, at most 5 a day. What counts as popular or rising is configuration. Rescans do not delay uploads and do not count towards the owner's limits. A failed rescan opens a case for a person and leaves the game running, unless the rule says "stop at once". | Must |
 
 ### Game Frontend Serving & Isolation
 
@@ -170,10 +193,10 @@ not a presentation detail (see FR-ASSET-001). Realized by
 |----|----------|-------------|--------|----------|
 | NFR-DX-001 | Developer Experience | A game developer with Java and web development experience should be able to create, test, and upload a minimal working game (e.g., a number guessing game) using the GDK and test harness with only the GDK documentation. | < 2 hours from first read to upload | Should |
 | NFR-DX-002 | Developer Experience | The GDK API for a new game requires implementing a single interface with a small, fixed set of handler methods: `onInit`, `onAction`, `onPlayerLeft`, `onResync` are required; `onPlayerJoined` has a default. No boilerplate setup, configuration files, or framework initialization beyond the manifest. | ≤ 5 methods, ≤ 4 required | Must |
-| NFR-UPLOAD-001 | Performance | Bundle upload and validation must complete within a reasonable time for bundles up to the size limit. | < 30s for 256 MB bundle | Should |
+| NFR-UPLOAD-001 | Performance | Bundle upload and validation must complete within a reasonable time for bundles up to the size limit. | < 30s for a 64 MB bundle, without the time spent waiting in the queue | Should |
 | NFR-UPLOAD-002 | Security | Uploaded game JARs are treated as untrusted code. The upload pipeline must not execute any code from the bundle during validation. Static analysis and metadata inspection only. | No code execution during validation | Must |
 | NFR-COMPAT-001 | Compatibility | The GDK API must maintain backward compatibility within the same major version, **effective from the v1.0.0 release**. Games built against GDK API v1.x must run on any platform supporting GDK API v1.y where y ≥ x. During the pre-release period (0.x), the API is unstable and may introduce breaking changes between versions without a major bump; this carve-out lapses at v1.0.0. Cross-major-version compatibility strategy is deferred to a future specification. | Same major version (from v1.0.0) | Must |
-| NFR-SIZE-001 | Limits | Maximum game bundle size | 256 MB (configurable) | Must |
+| NFR-SIZE-001 | Limits | Maximum game bundle size | 64 MB for user uploads, 256 MB for official games (configurable) | Must |
 
 ---
 

@@ -84,10 +84,23 @@ Every item of these is `DONE` (or `CANCELLED`). Their sections and register rows
 | `IMP-M22-22` | Creating and joining a room holds the database for a shorter time | `turnbase-platform`, `turnbase` | `IMP-M22-21` | DONE |
 | `IMP-M22-23` | The connection pool measured again, and the later steps decided | `turnbase` | `IMP-M22-22` | DONE |
 | `IMP-M22-24` | Reliability, its limits and what went wrong, told in the repository | `turnbase`, READMEs of `turnbase-platform`, `turnbase-game-host`, `turnbase-common`, `turnbase-sdk` | `IMP-M22-23` | DONE |
+| `IMP-M23-01` | Decisions, requirements and the register | `turnbase` | — | DONE |
+| `IMP-M23-02` | Storage: SeaweedFS, a contract, a key per service | `turnbase-platform`, `turnbase-game-host`, `turnbase` | `IMP-M23-01` | READY |
+| `IMP-M23-03` | The scan rules and `turnbase-check.jar` | `turnbase-sdk`, both games, `turnbase` | `IMP-M23-01` | READY |
+| `IMP-M23-04` | Scan workers and the queue | `turnbase-platform`, `turnbase` | `IMP-M23-02`, `IMP-M23-03` | READY |
+| `IMP-M23-05` | What a room runs: hash, disabling, streaming, room life, old versions | `turnbase-common`, `turnbase-platform`, `turnbase-game-host`, `turnbase` | `IMP-M23-04` | READY |
+| `IMP-M23-06` | Creating and managing games, and the limits | `turnbase-platform`, `turnbase` | `IMP-M23-04` | READY |
+| `IMP-M23-07` | "My games" and the upload page | `turnbase-frontend`, `turnbase` | `IMP-M23-06` | READY |
+| `IMP-M23-08` | Reports, player counts, automatic pause | `turnbase-platform`, `turnbase-frontend`, `turnbase` | `IMP-M23-05`, `IMP-M23-06` | READY |
+| `IMP-M23-09` | Sanctions, the log and appeals | `turnbase-platform`, `turnbase-frontend`, `turnbase` | `IMP-M23-08` | READY |
+| `IMP-M23-10` | The administration page | `turnbase-platform`, `turnbase-frontend`, `turnbase` | `IMP-M23-09` | READY |
+| `IMP-M23-11` | Rescans of popular and rising games | `turnbase-platform`, `turnbase` | `IMP-M23-08` | READY |
+| `IMP-M23-12` | Alerts, a dashboard, a runbook and an abuse drill | `turnbase-platform`, `turnbase` | `IMP-M23-09`, `IMP-M23-11` | READY |
+| `IMP-M23-13` | The hostile game, the security reviews, uploads on | all | `IMP-M23-01` to `IMP-M23-12` | READY |
 
 **M22 is only partly planned.** `IMP-M22-01…11` are its game-sandbox part (ADR-0023). `IMP-M22-12` and `IMP-M22-13` prepare the cloud deployment (ADR-0021, ADR-0024). `IMP-M22-14` closes a load-test finding. `IMP-M22-15` is the owner's request about the lobby. `IMP-M22-16` and `IMP-M22-17` are the first step ("see it") of the resilience programme the owner approved on 2026-12-24; `IMP-M22-18` and `IMP-M22-19` are the second ("break it"); `IMP-M22-20` and `IMP-M22-21` are the third ("restore it"); `IMP-M22-22` and `IMP-M22-23` are the fourth ("scale it"); `IMP-M22-24` is the fifth and last ("show it"). **The owner postponed the deployment itself on 2026-12-23**: nothing is ordered, and the items that would build it are not registered. `IMP-M22-05` therefore cannot start, although its dependencies are done, and `IMP-M22-08` waits for it.
 
-**268 live items.** `IMP-M22-24` was added 2026-12-26, the last step of the resilience programme. `IMP-M22-22` and `IMP-M22-23` were added 2026-12-26, the fourth step, by [ADR-0026](../decisions/0026-scaling-the-database-in-steps.md). `IMP-M22-20` and `IMP-M22-21` were added 2026-12-25, the third step, by [ADR-0025](../decisions/0025-continuous-encrypted-backups.md). `IMP-M22-18` and `IMP-M22-19` were added 2026-12-24, the second step. `IMP-M22-16` and `IMP-M22-17` were added 2026-12-24, the first step of the resilience programme. `IMP-M22-15` was added 2026-12-24 at the owner's request. `IMP-M22-14` was added 2026-12-23 from a load-test finding of `IMP-M18-17`, picked by the owner. `IMP-M22-13` was added 2026-12-23 by [ADR-0024](../decisions/0024-single-server-on-ovhcloud.md). `IMP-M22-12` was added 2026-12-23 from a reading of the chart against what a hosted environment needs. `IMP-M22-11` was added 2026-12-22 while the requirement on action durability was changed. `IMP-M22-10` was added 2026-12-22 from a finding of `IMP-M22-09`. `IMP-M22-09` was added 2026-12-22 from a finding of `IMP-M22-04`. `IMP-M22-01…08` were added 2026-12-22 by [ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game untrusted and in a gVisor sandbox of its own; see the M22 section. `IMP-M21-01…12` were added 2026-11-07 for the public release: licence and licence audit, a privacy and secrets gate, public coordinates and distribution on GitHub, release workflows, the landing page and the engineering story, READMEs and settings, 7WD's decision, the flip, consumers on `0.1.0` and an outside check; see [`archive/M21-public-release.md`](archive/M21-public-release.md). `IMP-M20-01…22` were added 2026-11-04 from the refinement spike ([`../reviews/2026-11-04-refinement-spike/INDEX.md`](../reviews/2026-11-04-refinement-spike/INDEX.md)): the files a session reads first, checked code maps and references, an honest and cheaper build, code and architecture debt, manifest credits; see [`archive/M20-refinement.md`](archive/M20-refinement.md). `IMP-M19-01` (the immersive game room) was added 2026-10-27. `IMP-M18-01…17` were added 2026-10-24 by the Phase B design round ([`load-testing-phase-b.md`](../specs/deployment/load-testing-phase-b.md)): spec groundwork (`01`), capacity on one node with the cores reallocated to PostgreSQL (`02…07`), the Platform scaling out with room affinity and a two-replica minimum (`08…10`), the Game Host spreading, `OQ-5` by measurement and KEDA autoscaling (`11…13`), and the harness and runs (`14…17`); see the M18 section. `IMP-M17-01…05` were added 2026-10-22 from the M16 re-verification, in which the database was the first thing to break (`platform-operations.md` FR-DBQ-*, NFR-DBQ-*): the sweep re-read (`01`), history-independent game-path queries (`02`), an explicit pool size (`03`), the pool size measured (`04`) and the re-verification runs (`05`); see the M17 section. `IMP-M16-01…15` were added 2026-10-19 from the 18 findings of Phase A ([`load-testing.md`](../specs/deployment/load-testing.md) §13): the harness and record corrections (`01`), the Game Host wedge and boot fixes (`02…06`), the platform's room ownership, Redis keys, scans and threads (`07…10`), the subscribe race and the 300 s stall (`11`, `12`), the CPU profile (`13`) and the two re-verification runs (`14`, `15`); see the M16 section. `IMP-M15-01…13` were added 2026-10-18 by the load-testing design ([`load-testing.md`](../specs/deployment/load-testing.md)): the spec groundwork and the four fixes the chart and the platform need before anything can be measured (`01…06`), the k6 harness and its scenarios (`07…10`), and the baseline runs, split into three run items so that none outlasts a session (`11…13`); see the M15 section. `IMP-M14-01…03` were added 2026-10-17 by ADR-0018: a game start that survives a cold, restarting or wedged Game Host and shows its progress; see the M14 section. `IMP-M13-01…08` were added 2026-10-12 after the owner reviewed the running M12 build and found it did not match the approved prototype: see the M13 section. `IMP-M12-01…11` were added 2026-10-11 by [ADR-0017](../decisions/0017-turnbase-visual-identity.md): the approved prototype look replaces the stock Astryx theme across every view while the services, reducers and sockets stay as they are (see the M12 section). Before them, 137 live items. `IMP-M11-01…08` were added 2026-10-10 by [ADR-0016](../decisions/0016-spring-boot-4-migration.md), closing `IMP-GATE-97`: both Spring Boot services move to Boot 4.1.1 because two CRITICAL `spring-webmvc` CVEs have no fix on the 3.5 line. **M11 runs before M10** — every `IMP-M10-*` item depends on `IMP-M11-08` — and its items are judged locally with CI not awaited (see the M11 section). `IMP-M10-01…24` were added 2026-10-10 from the
+**281 live items.** `IMP-M23-01…13` were added 2026-12-26 by [ADR-0027](../decisions/0027-user-game-uploads.md) and [ADR-0028](../decisions/0028-seaweedfs-behind-the-s3-contract.md): games uploaded by users. `IMP-M22-24` was added 2026-12-26, the last step of the resilience programme. `IMP-M22-22` and `IMP-M22-23` were added 2026-12-26, the fourth step, by [ADR-0026](../decisions/0026-scaling-the-database-in-steps.md). `IMP-M22-20` and `IMP-M22-21` were added 2026-12-25, the third step, by [ADR-0025](../decisions/0025-continuous-encrypted-backups.md). `IMP-M22-18` and `IMP-M22-19` were added 2026-12-24, the second step. `IMP-M22-16` and `IMP-M22-17` were added 2026-12-24, the first step of the resilience programme. `IMP-M22-15` was added 2026-12-24 at the owner's request. `IMP-M22-14` was added 2026-12-23 from a load-test finding of `IMP-M18-17`, picked by the owner. `IMP-M22-13` was added 2026-12-23 by [ADR-0024](../decisions/0024-single-server-on-ovhcloud.md). `IMP-M22-12` was added 2026-12-23 from a reading of the chart against what a hosted environment needs. `IMP-M22-11` was added 2026-12-22 while the requirement on action durability was changed. `IMP-M22-10` was added 2026-12-22 from a finding of `IMP-M22-09`. `IMP-M22-09` was added 2026-12-22 from a finding of `IMP-M22-04`. `IMP-M22-01…08` were added 2026-12-22 by [ADR-0023](../decisions/0023-every-game-in-its-own-gvisor-sandbox.md): every game untrusted and in a gVisor sandbox of its own; see the M22 section. `IMP-M21-01…12` were added 2026-11-07 for the public release: licence and licence audit, a privacy and secrets gate, public coordinates and distribution on GitHub, release workflows, the landing page and the engineering story, READMEs and settings, 7WD's decision, the flip, consumers on `0.1.0` and an outside check; see [`archive/M21-public-release.md`](archive/M21-public-release.md). `IMP-M20-01…22` were added 2026-11-04 from the refinement spike ([`../reviews/2026-11-04-refinement-spike/INDEX.md`](../reviews/2026-11-04-refinement-spike/INDEX.md)): the files a session reads first, checked code maps and references, an honest and cheaper build, code and architecture debt, manifest credits; see [`archive/M20-refinement.md`](archive/M20-refinement.md). `IMP-M19-01` (the immersive game room) was added 2026-10-27. `IMP-M18-01…17` were added 2026-10-24 by the Phase B design round ([`load-testing-phase-b.md`](../specs/deployment/load-testing-phase-b.md)): spec groundwork (`01`), capacity on one node with the cores reallocated to PostgreSQL (`02…07`), the Platform scaling out with room affinity and a two-replica minimum (`08…10`), the Game Host spreading, `OQ-5` by measurement and KEDA autoscaling (`11…13`), and the harness and runs (`14…17`); see the M18 section. `IMP-M17-01…05` were added 2026-10-22 from the M16 re-verification, in which the database was the first thing to break (`platform-operations.md` FR-DBQ-*, NFR-DBQ-*): the sweep re-read (`01`), history-independent game-path queries (`02`), an explicit pool size (`03`), the pool size measured (`04`) and the re-verification runs (`05`); see the M17 section. `IMP-M16-01…15` were added 2026-10-19 from the 18 findings of Phase A ([`load-testing.md`](../specs/deployment/load-testing.md) §13): the harness and record corrections (`01`), the Game Host wedge and boot fixes (`02…06`), the platform's room ownership, Redis keys, scans and threads (`07…10`), the subscribe race and the 300 s stall (`11`, `12`), the CPU profile (`13`) and the two re-verification runs (`14`, `15`); see the M16 section. `IMP-M15-01…13` were added 2026-10-18 by the load-testing design ([`load-testing.md`](../specs/deployment/load-testing.md)): the spec groundwork and the four fixes the chart and the platform need before anything can be measured (`01…06`), the k6 harness and its scenarios (`07…10`), and the baseline runs, split into three run items so that none outlasts a session (`11…13`); see the M15 section. `IMP-M14-01…03` were added 2026-10-17 by ADR-0018: a game start that survives a cold, restarting or wedged Game Host and shows its progress; see the M14 section. `IMP-M13-01…08` were added 2026-10-12 after the owner reviewed the running M12 build and found it did not match the approved prototype: see the M13 section. `IMP-M12-01…11` were added 2026-10-11 by [ADR-0017](../decisions/0017-turnbase-visual-identity.md): the approved prototype look replaces the stock Astryx theme across every view while the services, reducers and sockets stay as they are (see the M12 section). Before them, 137 live items. `IMP-M11-01…08` were added 2026-10-10 by [ADR-0016](../decisions/0016-spring-boot-4-migration.md), closing `IMP-GATE-97`: both Spring Boot services move to Boot 4.1.1 because two CRITICAL `spring-webmvc` CVEs have no fix on the 3.5 line. **M11 runs before M10** — every `IMP-M10-*` item depends on `IMP-M11-08` — and its items are judged locally with CI not awaited (see the M11 section). `IMP-M10-01…24` were added 2026-10-10 from the
 [E2E & security audit](../reviews/2026-10-10-e2e-security-audit/INDEX.md) (`AUD-01…24`), the first
 black-box run of the full stack after the build plan reached 105: two Critical cross-user breaches
 (`IMP-M10-01` the ownerless-upload hole closed by `IMP-GATE-96`, `IMP-M10-02` the wildcard-subscribe
@@ -112,7 +125,7 @@ Opened 2026-12-22 with its first part, the game sandbox: the owner accepted
 untrusted, official or not. The prototype was first merged beside Espresso; since `IMP-M22-07` the sandbox is the only
 runtime. The deployment part (ADR-0021) is not designed yet.
 
-**No public upload opens in this milestone.** `IMP-M22-08` produces the review such a decision needs, not the decision.
+**No public upload opens in this milestone.** `IMP-M22-08` produces the review such a decision needs, not the decision. Since 2026-12-26 milestone M23 opens uploads, after our own reviews ([ADR-0027](../decisions/0027-user-game-uploads.md)).
 
 ### IMP-M22-01 — ADR-0023 accepted, the corpus follows it
 
@@ -462,6 +475,119 @@ The first four steps left their results in specifications and reports, where a v
   links to its evidence; `docs/incidents/` has a report for each of six faults, with its cause, its fix and what guards against it; the README's quickstart has been
   followed from a fresh public clone with empty caches; no README says that nothing is released yet; the platform can be replaced
   while the frontend runs (drill `platform-replace`); the pictures show the current lobby.
+
+---
+
+## M23 — Games uploaded by users
+
+Opened 2026-12-26 by [ADR-0027](../decisions/0027-user-game-uploads.md) and [ADR-0028](../decisions/0028-seaweedfs-behind-the-s3-contract.md). Registered users upload games that
+are scanned, reviewed, reported and stopped when needed, without the platform ever trusting them. **Uploads stay switched off until `IMP-M23-13` is done.**
+The design is `docs/superpowers/specs/2026-12-26-user-game-uploads-design.md`, and the steps are in `docs/superpowers/plans/2026-12-26-user-game-uploads.md`. "§" below means a section
+of the design. The plan holds the steps of the first two items; every later item gets its own when it starts.
+
+### IMP-M23-01 — Decisions, requirements and the register
+
+- **Repo:** `turnbase`
+- **Depends on:** —
+- **Read first:** the design, §1 to §14
+- **Satisfies:** —
+- **Done when:** ADR-0027 (user uploads) and ADR-0028 (storage) are accepted; ADR-0023 decision 9 points to the first as its amendment; every requirement changed or added by the design has an ID; the register has all thirteen items; the corpus check is clean.
+
+### IMP-M23-02 — Storage: SeaweedFS, a contract, a key per service
+
+- **Repo:** `turnbase-platform`, `turnbase-game-host`, `turnbase`
+- **Depends on:** `IMP-M23-01`
+- **Read first:** the design, §10; ADR-0028; `docs/specs/deployment/local-environment.md`; `docs/specs/api-design/file-uploads.md`
+- **Satisfies:** ADR-0028
+- **Done when:** the contract test passes on SeaweedFS with 512 MB of memory and can be pointed at another provider by environment variables; Compose and Helm run SeaweedFS; the platform and the Game Host have different keys and the Game Host's can only read `artifacts/`; signed URLs name a configurable public address; the storage drill, the recovery test and the backup round trip pass.
+
+### IMP-M23-03 — The scan rules and `turnbase-check.jar`
+
+- **Repo:** `turnbase-sdk`, both games, `turnbase`
+- **Depends on:** `IMP-M23-01`
+- **Read first:** the design, §7; ADR-0027; `docs/specs/manifest/bundle-format.md`
+- **Satisfies:** `game-development-experience.md` FR-SCAN-008 to FR-SCAN-012
+- **Done when:** `java -jar turnbase-check.jar game.zip` prints rule number, file, reason and fix, and exits 0 on a pass and 1 on a FAIL; each rule has one test that hits it and one honest example that does not; the platform's validator and the command use one rule file with a version number; both official games pass without minified code; the hostile test game does not pass; the published guidelines list every rule, plus what no scan can decide.
+
+### IMP-M23-04 — Scan workers and the queue
+
+- **Repo:** `turnbase-platform`, `turnbase`
+- **Depends on:** `IMP-M23-02`, `IMP-M23-03`
+- **Read first:** the design, §6, §10; ADR-0027; ADR-0028; `docs/specs/manifest/bundle-format.md`; `docs/specs/platform/data-model-catalog.md`
+- **Satisfies:** `game-development-experience.md` FR-SCAN-001 to FR-SCAN-005
+- **Done when:** a version goes `QUEUED`, `PROCESSING`, then `ACTIVE`, `READY` or `FAILED`; the queue survives a restart of the platform and of a worker; two workers never finish the same version, and a worker whose lease expired cannot write its result; three crashes end in "We could not scan this file" and an alert; the worker container has no route to the internet, no login keys or admin password, a read-only disk and a database role that reaches only the columns it needs; the worker has its own storage key and the platform can no longer write `published/` or `artifacts/`, only delete; the backup, which uses the platform's key today, has a read-only key of its own, and a restore uses the store's administrator key; official games go through the workers.
+
+### IMP-M23-05 — What a room runs: hash, disabling, streaming, room life, old versions
+
+- **Repo:** `turnbase-common`, `turnbase-platform`, `turnbase-game-host`, `turnbase`
+- **Depends on:** `IMP-M23-04`
+- **Read first:** the design, §4, §11; `docs/specs/internal-grpc/gamehost.proto`; `docs/specs/platform/room-lifecycle.md`; `docs/specs/game-frontend/game-asset-serving.md`
+- **Satisfies:** `game-development-experience.md` FR-SCAN-014; `admin-tooling.md` FR-SANC-005; `game-rooms.md` FR-LIFE-007; `game-catalog.md` FR-GAME-011
+- **Done when:** a JAR whose hash differs from `backend_sha256` is refused before it starts, with an alert; a disabled version is refused at room creation, at start and when its files are requested; game files are streamed; only the frontend directory named in the manifest is published; a room closes 24 hours after creation with a warning 30 minutes before, and a running game ends without a result; an old version's files are deleted after its last room closes and never before.
+
+### IMP-M23-06 — Creating and managing games, and the limits
+
+- **Repo:** `turnbase-platform`, `turnbase`
+- **Depends on:** `IMP-M23-04`
+- **Read first:** the design, §4, §5; `docs/specs/api-design/file-uploads.md`; `docs/specs/platform/data-model-catalog.md`
+- **Satisfies:** `game-development-experience.md` FR-SCAN-006, FR-SCAN-007, FR-UPLOAD-007; `game-catalog.md` FR-GAME-006, FR-GAME-008, FR-GAME-010, FR-GAME-012, FR-GAME-014
+- **Done when:** a registered user creates, edits, delists and deletes games over REST; each limit in Global Constraints is enforced by the server, with the exact time in the answer; the signed URL fixes size and hash and refuses overwriting; an update of a catalogue game waits as `READY` while the approved version stays live; two requests at the same moment cannot pass a limit that allows one.
+
+### IMP-M23-07 — "My games" and the upload page
+
+- **Repo:** `turnbase-frontend`, `turnbase`
+- **Depends on:** `IMP-M23-06`
+- **Read first:** the design, §4; `docs/requirements/platform-views.md`
+- **Satisfies:** `game-development-experience.md` FR-UPLOAD-001, FR-SCAN-006; `game-catalog.md` FR-GAME-001
+- **Done when:** every status in the design is shown with its text; a failed scan lists rule, file and fix; a closed browser tab during an upload leaves a state the user can leave by themselves; "Not reviewed" appears on the game page and in the room; a guest does not see the page; checked by hand in a browser at phone and desktop width.
+
+### IMP-M23-08 — Reports, player counts, automatic pause
+
+- **Repo:** `turnbase-platform`, `turnbase-frontend`, `turnbase`
+- **Depends on:** `IMP-M23-05`, `IMP-M23-06`
+- **Read first:** the design, §8.1, §8.2, §8.4
+- **Satisfies:** `admin-tooling.md` FR-RPRT-001 to FR-RPRT-010
+- **Done when:** only somebody who played may report, once per game; the table of players and reporters in section 8.2 is a test, row by row; a pause leaves running rooms alone; dismissed reports protect that version for 30 days; "Security" and "illegal content" raise an alert at once; deleting an account deletes its `game_play` rows; the owner cannot learn who reported.
+
+### IMP-M23-09 — Sanctions, the log and appeals
+
+- **Repo:** `turnbase-platform`, `turnbase-frontend`, `turnbase`
+- **Depends on:** `IMP-M23-08`
+- **Read first:** the design, §8.3; `docs/specs/api-design/admin-rest-api.md`
+- **Satisfies:** `admin-tooling.md` FR-SANC-001 to FR-SANC-008
+- **Done when:** pause, resume, take down, upload block and ban each work through the admin API, need a reason, are written to a log the application cannot change, and tell the owner the rule and the decision; a takedown ends running rooms with a clear message; a ban signs the user out everywhere; one appeal per decision.
+
+### IMP-M23-10 — The administration page
+
+- **Repo:** `turnbase-platform`, `turnbase-frontend`, `turnbase`
+- **Depends on:** `IMP-M23-09`
+- **Read first:** the design, §12; `docs/specs/api-design/admin-rest-api.md`
+- **Satisfies:** `admin-tooling.md` FR-ADM-003, FR-ADM-004; `game-development-experience.md` FR-SCAN-013
+- **Done when:** it is reachable only on a loopback address; a request without the custom header or from another origin is refused; text written by a developer is shown as text, proved with a script tag in a game title; a reviewer account can host a submitted version; the review shows what changed since the last approved version; Grafana links to it.
+
+### IMP-M23-11 — Rescans of popular and rising games
+
+- **Repo:** `turnbase-platform`, `turnbase`
+- **Depends on:** `IMP-M23-08`
+- **Read first:** the design, §9
+- **Satisfies:** `game-development-experience.md` FR-SCAN-015
+- **Done when:** popular and rising games are chosen by configuration that a test changes; at most 5 a day; rescans never delay uploads when both pools run, and on one worker follow every fourth upload; a failed rescan opens a case and leaves the game running, unless the rule says "stop at once"; a panel shows how many games each criterion selects.
+
+### IMP-M23-12 — Alerts, a dashboard, a runbook and an abuse drill
+
+- **Repo:** `turnbase-platform`, `turnbase`
+- **Depends on:** `IMP-M23-09`, `IMP-M23-11`
+- **Read first:** the design, §6, §9; `docs/specs/deployment/observability.md`; `docs/specs/deployment/failure-drills.md`
+- **Satisfies:** —
+- **Done when:** the oldest queue entry over 15 minutes, crashing scans, a hash mismatch, a full store and an urgent report each have an alert and a runbook page; one dashboard shows the way from upload to play; the drill (a crashing bundle, a flood of uploads, a false-report campaign) runs from one command and leaves other users unaffected.
+
+### IMP-M23-13 — The hostile game, the security reviews, uploads on
+
+- **Repo:** all
+- **Depends on:** `IMP-M23-01` to `IMP-M23-12`
+- **Read first:** the design, §2; ADR-0023; ADR-0027
+- **Satisfies:** ADR-0027 decision 11
+- **Done when:** the hostile game runs against the production profile locally and reaches nothing outside its sandbox; reviews of the scan worker, the upload path, the administration page and the sandbox are written down, with who did them and that they are not independent; no serious finding is open; then uploads are on in the production profile and the switch is shown to work both ways.
 
 ---
 

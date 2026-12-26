@@ -12,4 +12,6 @@ Entry point for `docs/`. Each subdirectory has its own `INDEX.md`; start there, 
 | [decisions/INDEX.md](decisions/INDEX.md) | Architecture decision records |
 | [implementation/INDEX.md](implementation/INDEX.md) | The build plan and register |
 | [reviews/](reviews/) | Closed review rounds, each reduced to its INDEX |
+| [superpowers/specs/2026-12-26-user-game-uploads-design.md](superpowers/specs/2026-12-26-user-game-uploads-design.md) | Approved design of user game uploads (future M23); deleted once moved into ADRs, specs and the register |
+| [superpowers/plans/2026-12-26-user-game-uploads.md](superpowers/plans/2026-12-26-user-game-uploads.md) | The plan for it: thirteen items, the first two in steps; deleted once executed |
 | [assets/INDEX.md](assets/INDEX.md) | Screenshots used by the README |

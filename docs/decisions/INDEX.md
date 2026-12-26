@@ -30,10 +30,12 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 | [0020](0020-platform-horizontal-scaling.md) | The Platform scales horizontally; at least two replicas of each stateless tier | Accepted |
 | [0021](0021-deployment-profiles.md) | Two deployment profiles: scaled Kubernetes and single instance; instance addressing as a contract | Accepted |
 | [0022](0022-distribution-on-github.md) | Distribution on GitHub only: public coordinates `io.github.turnbase-platform` and `@turnbase-platform/gdk`, Pages Maven repositories, release-asset FE GDK | Accepted |
-| [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox | Accepted |
+| [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox | Accepted; decision 9 amended by 0027 |
 | [0024](0024-single-server-on-ovhcloud.md) | The first hosted deployment is one server at OVHcloud, described in OpenTofu | Accepted; deployment postponed |
 | [0025](0025-continuous-encrypted-backups.md) | Continuous, encrypted backups that the server can neither delete nor read | Accepted |
 | [0026](0026-scaling-the-database-in-steps.md) | The database is scaled in steps, each with the measurement that starts it; no sharding | Accepted |
+| [0027](0027-user-game-uploads.md) | Users upload games: separate scan workers, a scan that advises, reports that pause and people who decide | Accepted; uploads off until `IMP-M23-13` |
+| [0028](0028-seaweedfs-behind-the-s3-contract.md) | The S3 API is the storage contract; SeaweedFS serves it on a laptop and on one server | Accepted |
 
 ## Provenance
 

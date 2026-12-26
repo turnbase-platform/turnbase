@@ -54,6 +54,8 @@ holds: the prototype runs there with gVisor's `systrap` platform, which needs no
 9. **Uploads stay closed** until the hostile test game passes in the deployed environment **and** somebody who did not
    build this has reviewed the design. When they open, a version is pinned by hash and can be disabled at
    once. Scanning an upload is a signal, never the boundary.
+   **Amended 2026-12-26 by [ADR-0027](0027-user-game-uploads.md):** uploads open after the hostile game has passed against the production
+   profile running locally and after our own security reviews, which are not independent.
 10. **The launcher is replaceable.** The Game Host knows a socket and a wire format, not gVisor. Kata Containers or
     Firecracker can take its place if a hardware boundary is wanted later.
 
