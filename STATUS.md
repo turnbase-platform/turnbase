@@ -10,7 +10,7 @@
 - **`turnbase-check.jar` checks a finished game** the way the platform will at upload: 28 rules in one file with a version, each with a reason and a fix, published as the [game guidelines](https://github.com/turnbase-platform/turnbase-sdk/blob/master/docs/game-guidelines.md). The harness prints the same findings and still starts the game. Both official games pass and are no longer minified; the hostile test game does not pass (40 findings).
 - **One upload check for everybody:** `BundleCheck` holds the size limits, the validity checks and the content rules. The command, the harness and, from `IMP-M23-04`, the platform's scan workers call it, so they cannot drift apart. It is released in `turnbase-sdk` 0.2.0. The platform still uses 0.1.0, without the content rules, until the workers exist.
 - **Requirements:** new `FR-SCAN`, `FR-RPRT` and `FR-SANC`; an update of a Verified game now waits for review instead of losing its badge; rooms live at most 24 hours.
-- **The register** has the thirteen items of M23, in the order they depend on each other.
+- **The register** has the fourteen items of M23. `IMP-M23-14`, added 2026-12-27, covers uploaded games when the SDK or the rules change.
 
 ## Current State
 
@@ -21,7 +21,7 @@
 
 ## Next Priorities
 
-- **Next: `IMP-M23-04`**, the scan workers and the queue. The owner first confirms where the worker's code lives. The steps are in [the plan](docs/superpowers/plans/2026-12-26-user-game-uploads.md).
+- **Next: `IMP-M23-04`**, the scan workers and the queue. A worker is stateless and gets a repository of its own, `turnbase-scan-worker`. The platform holds the queue and signs every link. The steps are in [the plan](docs/superpowers/plans/2026-12-26-user-game-uploads.md).
 - **Nothing in M22 can go on without the cloud.** `IMP-M22-05` and `IMP-M22-08` are the open items.
 - **Postponed by the owner, do not start:** the deployment. It still lacks the server's setup, a Compose file fit for the internet and a deployment command. `IMP-M22-05` waits for it, and `IMP-M22-08` for `IMP-M22-05`.
 - **After M23:** other features and UI/UX improvements that the owner has in mind.

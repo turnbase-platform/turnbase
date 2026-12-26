@@ -8,7 +8,8 @@ Service-to-service gRPC contracts between platform backend components. These are
 
 The internal protocols that connect the Orchestration Service (a domain within the
 Platform Monolith) to the Game Host service for game session execution: session
-lifecycle, input dispatch, effect return, and Game Host registration/health.
+lifecycle, input dispatch, effect return, and Game Host registration/health. A second, small contract
+connects the platform to the scan workers that check uploaded games.
 
 The **server side** of this contract — how the Game Host actually loads game code,
 invokes it, persists state, and how effects are delivered — is designed in
@@ -19,6 +20,8 @@ invokes it, persists state, and how effects are delivered — is designed in
 | File | Topic |
 |------|-------|
 | [gamehost.proto](gamehost.proto) | proto3 definition of the `GameHostService` (dispatch) and `GameHostRegistryService` (control) services |
+| [scanworker.proto](scanworker.proto) | proto3 definition of the `ScanWorkerService`, which checks uploaded games |
+| [platform-scanworker-protocol.md](platform-scanworker-protocol.md) | One call per scan, which failures use up an attempt, and why a worker's answer is not trusted |
 | [buf.yaml](buf.yaml) | buf module config for validating/linting the proto (STANDARD ruleset) |
 | [orchestration-gamehost-protocol.md](orchestration-gamehost-protocol.md) | Design rationale, topology decision, processing/idempotency semantics, error model, message-size and security/observability rules |
 

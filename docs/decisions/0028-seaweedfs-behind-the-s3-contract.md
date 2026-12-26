@@ -5,7 +5,7 @@
 - **Deciders:** Project owner (SeaweedFS if a trial holds up), Claude (the trial, the contract)
 - **Relates to:** [ADR-0021](0021-deployment-profiles.md) (the two profiles), [ADR-0024](0024-single-server-on-ovhcloud.md) (the single server),
   [ADR-0025](0025-continuous-encrypted-backups.md) (the backup store, which does not change), [ADR-0027](0027-user-game-uploads.md) (what needs it)
-- **Executed by:** `IMP-M23-02`; `IMP-M23-04` adds the scan worker's key
+- **Executed by:** `IMP-M23-02`; `IMP-M23-04` adds the scan workers, which have no key
 
 ## Context
 
@@ -27,12 +27,12 @@ key that can write and delete everything.
 
    | Area | Written by | Read by |
    |---|---|---|
-   | `incoming/` | the browser, by signed URL | scan worker |
-   | `published/`, the frontend files | scan worker | platform |
-   | `artifacts/`, the backend JAR | scan worker | Game Host |
-   | `accepted/`, the bundle as uploaded, for rescans | scan worker | scan worker |
+   | `incoming/` | the browser, by signed URL | scan worker, by signed URL |
+   | `published/`, the frontend files | scan worker, by signed URL | platform |
+   | `artifacts/`, the backend JAR | scan worker, by signed URL | Game Host |
+   | `accepted/`, the bundle as uploaded, for rescans | platform, copied inside the store | scan worker, by signed URL |
 
-   Until the scan workers exist (`IMP-M23-04`), the platform does their part and its key can write.
+   The platform signs every link, so its key can write. Until the scan workers exist (`IMP-M23-04`), it also does their part.
 5. **The address in a signed URL is a setting of its own**, separate from the address the services use inside their network.
 6. **The backup store stays on MinIO.** It relies on locks that stop the server from deleting its backups, and those have not been tried
    on SeaweedFS.

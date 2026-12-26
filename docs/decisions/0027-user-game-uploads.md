@@ -1,7 +1,7 @@
 # ADR-0027: Users upload games, a scan advises, and people decide
 
 - **Status:** Accepted. Uploads stay switched off until `IMP-M23-13` is done
-- **Date:** 2026-12-26
+- **Date:** 2026-12-26, changed 2026-12-27 (decisions 1, 3 and 4: a scan table, stateless workers in a repository of their own)
 - **Deciders:** Project owner (who may upload, the limits, separate scan workers, no minified code, when uploads open), Claude (the design)
 - **Amends:** [ADR-0023](0023-every-game-in-its-own-gvisor-sandbox.md) decision 9 (when uploads may open)
 - **Relates to:** [ADR-0007](0007-game-frontend-separate-domain.md) (game frontends on a separate domain),
@@ -21,17 +21,19 @@ uploads, but how to notice bad ones early, stop them quickly and treat honest de
    | Limit | Default | Local stack |
    |---|---|---|
    | Minimum age of the account | 14 days | 0 |
-   | Time between scans, per account | 1 hour, counted when a scan **starts** | 0 |
+   | Time between scans, per account | 1 hour, counted when a scan is **requested** | 0 |
    | Uploads in progress, per account | 1 | 1 |
    | Games per account | 10 | 10 |
    | Bundle size, packed / unpacked | 64 MB / 256 MB | same |
 
 2. **The boundary does not move.** The gVisor sandbox contains the backend. A separate origin with a strict content policy contains the
    frontend. **The scan is a signal, never the boundary**, and a passed scan is never shown as proof that a game is safe.
-3. **Scans run in separate worker containers**, without a route to the internet, login keys or an admin password. The platform never opens
-   an uploaded archive, and nobody runs uploaded code while scanning it.
-4. **The queue is the version's own row in PostgreSQL.** There is no scan table and no queue service. A lease returns the work of a crashed worker
-   to the queue, and three crashes end the scan.
+3. **Scans run in separate, stateless worker containers** from a repository of their own, `turnbase-scan-worker`. The platform calls a worker
+   over gRPC and hands it short-lived links to the files of that one version. A worker has no route to the internet, no database, no storage key
+   and no login or admin password. The platform never opens an uploaded archive, and nobody runs uploaded code while scanning it.
+4. **The queue is a table in PostgreSQL, `game_scan`, behind the interface `ScanQueue`.** One row per scan also gives a history, and lets a live
+   version be scanned again. The version and its scan change in one transaction. A lease returns interrupted work to the queue, and three
+   crashes end the scan.
 5. **The rules are public and developers run the same scan.** `turnbase-check.jar` and the workers share one rule file with a version number.
    A rule may refuse a game only if it cannot hit an honest one by accident. All others are shown to the developer and the reviewer.
 6. **Backends may use only an allowlist of Java packages**, checked in the bytecode.
@@ -52,7 +54,10 @@ uploads, but how to notice bad ones early, stop them quickly and treat honest de
 |---|---|
 | Scan inside the platform, with the queue in the database | Least work, but hostile archives would be opened beside accounts and login keys |
 | A new gVisor sandbox for every scan | The strongest, but slower and more complex, while a scan runs no game code. Possible later |
-| A message broker or a table for scans | One more thing to run or keep consistent. The version row already holds the state |
+| The queue in the version's own row | The first design. A live version could not wait for a rescan, and no history was kept |
+| Workers that take work from the database themselves | The process that opens hostile files would hold a database password, and its repository would share tables with the platform |
+| Redis Streams, RabbitMQ or a cloud queue | The version and the queue could disagree after a crash, unless an outbox table is added, which is a queue in the database again. Worth it when several services need the same work or scans load the database |
+| A job library with a table of its own (db-scheduler) | Little gain over one query, and the history would still need our table |
 | A list of forbidden calls instead of an allowlist | Reflection can hide what is really called, and such lists give many false alarms |
 | Minified code with a source map | The map can be wrong or false, and no scan can tell |
 | A fixed number of reports that pauses a game | Five false reports would stop a game with ten thousand players |

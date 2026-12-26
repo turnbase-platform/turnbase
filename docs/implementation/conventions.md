@@ -348,8 +348,8 @@ nothing in its build may read a path outside the repository.
 from it in the parent, which is the only checkout holding both files:
 
 ```bash
-scripts/sync-proto.sh            # refresh the copy from the authoritative file
-scripts/sync-proto.sh --check    # fail if they differ; runs in the parent's pre-push hook
+scripts/sync-proto.sh            # refresh both copies (gamehost, scanworker) from the authoritative files
+scripts/sync-proto.sh --check    # fail if one differs; runs in the parent's pre-push hook
 ```
 
 The guard is mechanical because the failure is not: two identical-looking protos diverge, both

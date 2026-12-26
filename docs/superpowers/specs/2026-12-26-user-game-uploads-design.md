@@ -103,38 +103,60 @@ Next upload possible at 15:42.
 | Games per account | 10 | 10 |
 | Bundle size / unpacked size, for user uploads | 64 MB / 256 MB | same |
 
-The wait starts when a worker **starts** scanning the user's upload, whatever the result. A retry of the same upload does not start
+The wait starts when the user **requests** the scan by confirming the upload, whatever the result. A retry of the same upload does not start
 it again, and neither does a rescan of ours or a transfer that broke before the scan. The 7 Wonders Duel bundle is 0.36 MB, so
 64 MB leaves ample room for pictures and sound; the present 256 MB would cost each worker over 1 GB of memory.
 
 ## 6. The scan queue and its workers
 
-**No new table.** The queue is the `game_version` rows with status `QUEUED`. New columns:
+Changed by the owner on 2026-12-27: scans have a table, workers are stateless, and the hour counts from the request.
+
+**One table, `game_scan`, with one row per scan.** It is the queue and the history.
 
 | Column | Purpose |
 |---|---|
-| `game_version.queued_at` | Order of the queue |
-| `game_version.scan_attempts` | Stops a bundle that keeps crashing workers |
-| `game_version.last_scanned_at` | When this version was last scanned, by upload or rescan |
-| `game_version.scan_rules_version` | Which rules it was scanned with |
-| `game_version.backend_sha256` | Fingerprint of the scanned JAR, checked before every start (section 11) |
-| `app_user.last_upload_scan_at` | The waiting time. Separate, so that our rescans never make a developer wait |
+| `scan_id`, `version_id` | Which version is scanned |
+| `reason` | `UPLOAD` or `RESCAN` |
+| `status` | `QUEUED`, `RUNNING`, `PASSED`, `FAILED` |
+| `queued_at` | Order of the queue |
+| `attempts` | Ends a scan whose bundle keeps crashing workers |
+| `claimed_by`, `claimed_until` | The lease of the platform instance that handles the scan |
+| `finished_at`, `rules_version`, `report` | The result, with the version of the rules it used |
 
-- New statuses: `QUEUED` (before `PROCESSING`) and `READY` (passed, waiting for review while an older version is live).
-- A worker claims the oldest row with `FOR UPDATE SKIP LOCKED` in a short transaction and holds the existing lease
-  (`claimed_by`, `claimed_until`), which it renews. The final write checks that it still holds the lease, so a worker that was
-  slow cannot overwrite a newer result ([why a lock alone is not enough](https://ghassan.de/en/articles/postgres-job-queue-leases)).
-- An expired lease returns the row to the queue. After 3 attempts it fails with "We could not scan this file" and
-  raises an alert. It still counts for the waiting time, or a bundle built to crash workers could be sent without limit. Today a restart loses the queue, and a busy queue would eat into the 10 minute lease.
+A live version can so be scanned again without leaving its own state. Elsewhere there are two new columns:
+`game_version.backend_sha256` (fingerprint of the scanned JAR, section 11) and `app_user.last_upload_scan_at`, the one timestamp
+the hour is checked against. It is read and written only when the user requests a scan.
+
+- New version statuses: `QUEUED` (before `PROCESSING`) and `READY` (passed, waiting for review while an older version is live).
+- The code reaches the queue through one interface, `ScanQueue`. PostgreSQL implements it: the state of a version and its place in the
+  queue are saved in one transaction, which a separate broker cannot offer.
+- A platform instance takes the oldest row with `FOR UPDATE SKIP LOCKED` in a short transaction, and renews its lease while the worker is
+  busy. The final write checks the lease, so a slow instance cannot overwrite a newer result
+  ([why a lock alone is not enough](https://ghassan.de/en/articles/postgres-job-queue-leases)).
+- A lost worker or an expired lease returns the row to the queue. After 3 attempts the scan fails with "We could not scan this file" and
+  raises an alert. The hour still counts, or a bundle built to crash workers could be sent without limit.
+- A worker that is merely busy or not reachable does not use up an attempt.
 - One upload in progress per account keeps the queue fair without a priority system.
 
-**The worker is a container of its own**, built from the platform repository, with a bounded heap, a read-only disk apart from
-one size-limited temporary directory, no Linux capabilities, and no route to the internet. It holds no login keys or
-admin password. Its database role reaches only the columns it needs. It scans, unpacks and publishes, so the platform
-never opens an uploaded archive.
+**The worker is a stateless checker with a repository of its own, `turnbase-scan-worker`.** It knows no database, no accounts and no
+queue. The platform calls it over gRPC (`scanworker.proto`), and it never calls the platform:
 
-If a worker is taken over by a crafted archive, it could mark a private game as passed. It could not put a game in the
-catalogue, which needs a person, and the sandbox still contains whatever runs.
+1. The platform opens one call per scan and sends a link to the bundle, the limits and the facts only it knows. A free worker answers
+   "accepted"; a busy one refuses at once.
+2. The worker downloads the bundle, runs `BundleCheck` and returns the report, the manifest and the list of files to publish, each with size
+   and hash.
+3. The platform decides, and signs one upload link per file. Each link fixes key, size and hash and expires soon.
+4. In the same call the worker stores exactly those files and says so.
+
+A connection that breaks after "accepted" is a crash and uses up an attempt; one that breaks before does not. A worker ends itself when a
+scan takes too long, so a bundle that hangs the check looks like a crash too.
+
+The worker runs with a bounded heap, a read-only disk apart from one size-limited temporary directory, no Linux capabilities, and
+no route to the internet. It holds **no storage key, database password, login key or admin password**. The platform never opens an
+uploaded archive, and treats every answer of a worker as untrusted: sizes, counts and paths are checked again before a link is signed.
+
+If a worker is taken over by a crafted archive, it could report a wrong result for the versions it is handed. It could not reach the files
+or data of any other game or put a game in the catalogue, which needs a person, and the sandbox still contains whatever runs.
 
 Metrics: queue length, age of the oldest entry, scan time, results by rule, crashes. An alert fires when the oldest entry waits
 over 15 minutes.
@@ -286,7 +308,7 @@ ago or used older rules:
 | Least time between rescans | 30 days |
 | Most rescans per day | 5 |
 
-- Due games are found by a query over `game_play` and `last_scanned_at`, so nothing extra is stored.
+- Due games are found by a query over `game_play` and the last row in `game_scan`, so nothing extra is stored.
 - Rescans use the same worker image in a **pool of its own**, so neither kind of scan delays the other. On the small server one
   worker does both and takes one rescan after every four uploads.
 - A failed rescan opens a case for a person. The game keeps running, because the usual cause is a new rule and not a changed game.
@@ -309,13 +331,13 @@ browser rules and by default allowed any site. SeaweedFS is heavier: 790 MB agai
 
 | Area | Written by | Read by |
 |---|---|---|
-| `incoming/` | the browser, by signed URL | scan worker |
-| `published/` (frontend files) | scan worker | platform |
-| `artifacts/` (backend JAR) | scan worker | Game Host |
-| `accepted/` (the bundle as uploaded, for rescans) | scan worker | scan worker |
+| `incoming/` | the browser, by signed URL | scan worker, by signed URL |
+| `published/` (frontend files) | scan worker, by signed URL | platform |
+| `artifacts/` (backend JAR) | scan worker, by signed URL | Game Host |
+| `accepted/` (the bundle as uploaded, for rescans) | platform, copied inside the store | scan worker, by signed URL |
 
-Each service gets its own key for exactly this table. Today the platform and the Game Host share one key that can also write
-and delete. Cleanup belongs to the platform. Uploads left in `incoming/` are deleted after a day; an accepted
+The platform signs the links, so its key can write these areas. The Game Host's key reads `artifacts/` only, the backup's key only reads, and
+the scan worker has none. Cleanup belongs to the platform. Uploads left in `incoming/` are deleted after a day; an accepted
 bundle stays as long as its version does, because a rescan needs the original.
 
 More checks the same day, with 512 MB of memory: ready in about 3 seconds, data intact after a hard kill, a 256 MB upload

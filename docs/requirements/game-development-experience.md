@@ -137,12 +137,12 @@ sandbox and the separate game origin are. Built by milestone M23.
 | ID | Title | Description | Priority |
 |----|-------|-------------|----------|
 | FR-SCAN-001 | Scan before play | Every uploaded version, official or not, is scanned before anybody can play it. | Must |
-| FR-SCAN-002 | Separate workers | Scans run in worker processes apart from the platform. A worker has no route to the internet, no login keys and no admin password, and its database role and storage key reach only what a scan needs. The platform never opens an uploaded archive. | Must |
+| FR-SCAN-002 | Separate workers | Scans run in worker processes apart from the platform. A worker has no route to the internet, no database, no storage key, no login keys and no admin password. It reaches only the files of the version it scans, through short-lived links. The platform never opens an uploaded archive. | Must |
 | FR-SCAN-003 | A lasting queue | A version waiting for a scan is recorded in the database, so the queue survives a restart of the platform and of every worker. Oldest first. | Must |
-| FR-SCAN-004 | One worker per version | Only the worker that holds a version's lease may write its result. A worker whose lease expired cannot overwrite a newer result. | Must |
+| FR-SCAN-004 | One worker per version | Only the holder of a scan's lease may record its result. A holder whose lease expired cannot overwrite a newer result. | Must |
 | FR-SCAN-005 | Crashing scans end | A version whose scan crashed three times fails with "We could not scan this file" and raises an alert. | Must |
 | FR-SCAN-006 | Status, not position | The owner sees the status of each version: uploading, waiting for scan, scanning, did not pass, live, waiting for review, paused or taken down. A place in the queue is not shown. | Must |
-| FR-SCAN-007 | Limits per account | An upload needs an account that is at least 14 days old, no other upload in progress, at least one hour since the start of the account's last upload scan, and no active upload block. An account has at most 10 games. All values are configuration; the two times are 0 in the local stack. A refusal says when the user can upload again. | Must |
+| FR-SCAN-007 | Limits per account | An upload needs an account that is at least 14 days old, no other upload in progress, at least one hour since the account last requested an upload scan, and no active upload block. An account has at most 10 games. All values are configuration; the two times are 0 in the local stack. A refusal says when the user can upload again. | Must |
 | FR-SCAN-008 | Public rules and command | Every rule is published with its number, reason, an example and its result. Developers can run the same scan with a command, from the same rule file with the same version number. | Must |
 | FR-SCAN-009 | Three results | A rule results in FAIL (blocks the version), REVIEW (shown to the developer and the reviewer) or INFO. A rule may be FAIL only when it cannot hit an honest game by accident. Each finding names the rule, the file and how to fix it. | Must |
 | FR-SCAN-010 | Backend allowlist | A game backend may use only the listed Java packages, the SDK, Jackson's annotations and its own classes, checked in the bytecode. Reflection, method handles, threads, class loading, native code and reading the environment are FAIL. | Must |
@@ -151,6 +151,7 @@ sandbox and the separate game origin are. Built by milestone M23.
 | FR-SCAN-013 | Differences shown | The reviewer of an update sees what changed since the last approved version: packages, outside addresses and file types. | Must |
 | FR-SCAN-014 | Pinned backend | The hash of the scanned backend JAR is stored and compared before every start. A mismatch refuses the start and raises an alert. | Must |
 | FR-SCAN-015 | Rescans | Versions of popular or rising games are scanned again when the last scan is over 30 days old or used older rules, at most 5 a day. What counts as popular or rising is configuration. Rescans do not delay uploads and do not count towards the owner's limits. A failed rescan opens a case for a person and leaves the game running, unless the rule says "stop at once". | Must |
+| FR-SCAN-016 | Notice before a stricter rule | A new or stricter rule only warns for 30 days before it fails an upload. A rule that closes a security hole fails uploads at once. The rules version and the supported SDK range are published at a public address. | Must |
 
 ### Game Frontend Serving & Isolation
 

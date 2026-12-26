@@ -10,7 +10,7 @@
 
 **Spec:** [2026-12-26-user-game-uploads-design.md](../specs/2026-12-26-user-game-uploads-design.md)
 
-**How this plan is divided.** The milestone is thirteen items. Part 1 lists them all, with what makes each one done. Part 2 holds the steps for the first two, decisions and storage. Every later item gets its own steps when it starts, because they build on code that does not exist yet. Items are written `M23-01` here and get their register IDs in Task 1.
+**How this plan is divided.** The milestone is fourteen items. Part 1 lists them all, with what makes each one done. Part 2 holds the steps for the first two, decisions and storage. Every later item gets its own steps when it starts, because they build on code that does not exist yet. Items are written `M23-01` here and get their register IDs in Task 1.
 
 ## Global Constraints
 
@@ -36,7 +36,7 @@
 
 ---
 
-# Part 1: the thirteen items
+# Part 1: the items
 
 | Item | Repo | Depends on |
 |---|---|---|
@@ -79,6 +79,8 @@
 **M23-11, Rescans.** Design section 9. *Done when:* popular and rising games are chosen by configuration that a test changes; at most 5 a day; rescans never delay uploads when both pools run, and on one worker follow every fourth upload; a failed rescan opens a case and leaves the game running, unless the rule says "stop at once"; a panel shows how many games each criterion selects.
 
 **M23-12, Watching it.** Design sections 6 and 9. *Done when:* the oldest queue entry over 15 minutes, crashing scans, a hash mismatch, a full store and an urgent report each have an alert and a runbook page; one dashboard shows the way from upload to play; the drill (a crashing bundle, a flood of uploads, a false-report campaign) runs from one command and leaves other users unaffected.
+
+**M23-14, When the SDK or the rules change** (added 2026-12-27; built before 13). *Done when:* see the register.
 
 **M23-13, Opening.** Design section 2. *Done when:* the hostile game runs against the production profile locally and reaches nothing outside its sandbox; reviews of the scan worker, the upload path, the administration page and the sandbox are written down, with who did them and that they are not independent; no serious finding is open; then uploads are on in the production profile and the switch is shown to work both ways.
 
@@ -470,4 +472,29 @@ All of it is in `turnbase-sdk`'s `bundle-validator`, package `io.turnbase.bundle
 - `CheckedBundles`, bundles with a known result, are published as the module's `tests` JAR. The worker's test must get the same results.
 - Release `turnbase-sdk` 0.2.0. The platform moves to it together with the worker.
 
-Steps for the worker follow once the owner has confirmed where its code lives.
+### Task 13: The contract (owner's decision, 2026-12-27: a stateless worker in a repository of its own)
+
+- `scanworker.proto` and `platform-scanworker-protocol.md` in `docs/specs/internal-grpc/`; the copy and its stub test in `turnbase-common`; `sync-proto.sh` covers both contracts.
+- `turnbase-common` 0.2.0 is tagged by the owner. Until then the consumers build against a local install.
+
+### Task 14: `turnbase-scan-worker`
+
+- Plain Java 21 with gRPC, the health service and `bundle-validator`. No Spring, no database, no storage key.
+- `ScanService` (one scan at a time, busy is `RESOURCE_EXHAUSTED`), `BundleLinks` (download with a size limit, upload), `Watchdog` (ends the process when a scan runs too long), `PublishedFiles` (which files the browser may load).
+- Tests: the same results as `CheckedBundles`; a second scan is refused; a passed bundle is stored file by file; a file the platform did not ask about is never sent; a download over the limit stops; the watchdog fires; the health service answers.
+- Image: read-only disk, no capabilities, a bounded heap, and exit on an out-of-memory error.
+
+### Task 15: The queue in the platform
+
+- Migration: `game_scan`, the statuses `QUEUED` and `READY`, `game_version.backend_sha256`, `app_user.last_upload_scan_at`.
+- `ScanQueue` with `add`, `takeNext`, `extend`, `complete`, `retry`. Tests against PostgreSQL: two instances never get the same scan; a lost lease cannot complete; the third used-up attempt ends the scan; a refused call gives the attempt back.
+
+### Task 16: The platform calls the worker
+
+- `ScanDispatcher` and `ScanWorkerClient`; `WorkerAnswerCheck` (counts, sizes, paths, long texts); one signed link per file; the bundle is copied to `accepted/`; the existing activation follows.
+- `BundleValidationService`, the unpacking in `PublicationService` and the archive limits in `turnbase.uploads.*` go away. `turnbase-sdk` moves to 0.2.0.
+
+### Task 17: Running it
+
+- Compose and chart: the worker, its network rules, the backup's read-only key, restore with the administrator key. Official games are seeded through the workers.
+- Metrics, the two alerts and their runbook pages. Documents, CI green, refs bumped. Then a fresh review of the whole item.
