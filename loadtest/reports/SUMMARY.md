@@ -260,6 +260,11 @@ Autoscaling on: Platform and Game Host 2 to 3 replicas of 1.5 CPU, k6 on 3 cores
 **(b) Rising and falling load.** The scaled deployment absorbs a 10x step in 30 s (`spike`), two compressed days (`diurnal`) and an hour at 70% (`sustained-high`) with the thresholds met and no game lost; the Platform scales out within a minute and in again in about two. The Game Host is the weak side: it flapped under `ramp-to-break`, and a third replica needs 142 s.
 **(c) Where it breaks.** On the Game Host: Espresso context start and contention on a freshly added host (`tb_game_start` 2.1 s at 180 pairs; the 20 s `BootWatchdog` at 1.5 CPU), and a Game Host SIGKILL loses the games on it. The Platform's 1.5-CPU replicas are at their request throughout the hold at 3 replicas, so the 3-replica maximum, not Postgres, bounds the Platform.
 
+### After Phase B: rooms created and joined (2026-12-26)
+
+[2026-12-26-m22-room-churn.md](2026-12-26-m22-room-churn.md): every join locked a row shared by all rooms of a game. Without that lock, about 30% more rooms per second on an
+8-CPU machine; the platform's CPU is then the limit, and pools of 10, 20 and 40 connections do the same. The ceilings above were not measured again.
+
 ### What Phase C starts from
 
 1. The scaled ceiling is below the single-instance one (NFR-ASC-006): the Game Host's cold start and its scale-out flapping, found in `ramp-to-break` and `spike`.

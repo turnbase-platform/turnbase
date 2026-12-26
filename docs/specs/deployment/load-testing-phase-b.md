@@ -104,7 +104,8 @@ that every later improvement is measured against the same hardware.
 
 ### 3.2 Fewer statements per room create and join
 
-Per room join today: a `select … for update` on the participant, an `insert into room_participant` with a
+Superseded by `IMP-M22-22` ([report](../../../loadtest/reports/2026-12-26-m22-room-churn.md)): the `for update` below also locked the game's
+version row, and a join now takes six statements on the room tables. As it was before Phase B, per room join: a `select … for update` on the participant, an `insert into room_participant` with a
 `select max(join_order)`, the team-slot query (`room_team` left join `room_participant`, the slowest per-join
 statement), the `room` version CAS, and the invitation delete
 ([`2026-10-21-m16-cpu.md`](../../../loadtest/reports/2026-10-21-m16-cpu.md) §3). Room create has a similar
@@ -263,7 +264,8 @@ the same way (`IMP-M18-14` checks this and fixes it if not).
 Each replica has its own pool (FR-DBQ-005, 10 connections). PostgreSQL's `max_connections` covers
 `platform.maxReplicas × poolMaxSize` plus migrations and operators. Whether the per-replica pool stays 10
 when several replicas share 4 PostgreSQL cores is measured by the Track 2 runs, not assumed. A finding there
-is recorded; it does not reopen `IMP-M17-04` within M18.
+is recorded; it does not reopen `IMP-M17-04` within M18. `IMP-M22-23` looked at it again with one replica: 10 stays, and
+[ADR-0026](../../decisions/0026-scaling-the-database-in-steps.md) says what changes at more replicas.
 
 ### 4.6 Scale-in
 

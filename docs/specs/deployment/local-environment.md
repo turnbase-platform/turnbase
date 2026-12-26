@@ -873,6 +873,11 @@ Pool size 10 against FR-ALERT-004's 80 % saturation alert means the alert fires 
 checkouts. The deadline sweep runs every 5 seconds and the reconcile sweep every 60; neither holds a
 connection between rows.
 
+**Checked again with PostgreSQL on 4 cores (`IMP-M22-23`, [report](../../../loadtest/reports/2026-12-26-m22-room-churn.md)).** 10, 20 and 40
+connections made the same number of rooms per second, because the platform's CPU was at its limit with each. 10 stays. The machine had 8 CPUs and not the reference
+node's 16, so this confirms `IMP-M17-04` and does not replace it. What to do when one more connection is needed is in
+[ADR-0026](../../decisions/0026-scaling-the-database-in-steps.md).
+
 **PostgreSQL server settings (`FR-DBQ-007`).** The chart's `postgres.settings` renders `-c name=value`
 arguments for the Phase B 4 CPU / 2 GiB (`IMP-M18-02`; the 2 CPU / 1 GiB values of M17 are in the git history):
 

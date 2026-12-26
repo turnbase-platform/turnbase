@@ -337,7 +337,7 @@ deploy/helm/turnbase/files/dashboards/   # one set: Compose mounts it, the chart
     ├── dashboards.yaml              # the provider: scan this directory
     ├── reliability.json             # the first to open: firing alerts, what is up, availability against NFR-AVAIL-001, game starts
     ├── platform-overview.json       # FR-MET-001/002/003
-    ├── jvm-and-database.json        # FR-MET-004/006
+    ├── jvm-and-database.json        # FR-MET-004/006, and the platform's CPU, which ADR-0026 looks at first
     ├── postgresql.json              # FR-MET-004: connections, locks, slowest queries, size
     ├── redis-by-concern.json        # FR-MET-005
     ├── room-lifecycle.json          # FR-JOB-011 duty counters, teardown backlog

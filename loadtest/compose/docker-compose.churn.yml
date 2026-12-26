@@ -1,0 +1,24 @@
+# Overlay for scenarios/room-churn.js (room-churn.sh), on top of turnbase-platform's core Compose file. Only the
+# database path is under test, so there is no Game Host and no frontend. Each service has CPUs of its own: the
+# database can then not be slowed by the load generator, and two builds are compared on the same shares.
+# For a machine with 8 CPUs. No port is published, so it runs beside any other stack.
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_utility=off"]
+    ports: !reset []
+    cpuset: "0-3"
+    mem_limit: 2g
+  redis:
+    ports: !reset []
+    cpuset: "7"
+  minio:
+    ports: !reset []
+    cpuset: "7"
+  platform:
+    image: ${CHURN_IMAGE:-turnbase/platform:dev}
+    ports: !reset []
+    cpuset: "4-6"
+    mem_limit: 1536m
+    environment:
+      SPRING_PROFILES_ACTIVE: local,loadtest
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${CHURN_POOL:-10}

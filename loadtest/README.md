@@ -35,6 +35,7 @@ game-sandbox,frontend}:dev` built locally, and the Tic-Tac-Toe seed bundle in `t
 | `preflight.sh [--cluster-only]` | Checks context, node, tools, images, Helm release, pods and the public URL. Prints `PREFLIGHT FAIL: <what>` per failure, then `PREFLIGHT OK` or exit 1. Check 7 requests `$BASE_URL/api/games`; any HTTP status counts |
 | `install.sh [--default-limits]` | `helm upgrade --install turnbase` with `values-local.yaml`, the secrets file and `helm/values-loadtest.yaml`. Generates a git-ignored dummy `values-local.secrets.yaml` when missing. Removes the platform and Game Host pods first (a rolling update would need a second 4-CPU platform pod, which the VM cannot schedule), then the upgrade starts them again |
 | `reset.sh` | Scales frontend, platform and Game Host to zero, drops and recreates the `public` schema, `FLUSHALL`s Redis, scales back (platform first). Prometheus keeps its history. Then `RESET OK`. Users must be provisioned again |
+| `room-churn.sh IMAGE POOL OUT_DIR` | Compares platform builds or pool sizes on creating, joining and leaving rooms, with Docker Compose instead of the cluster. Prints rooms per second, latencies, and per room the statements and the time a connection was held and waited for. About two minutes on 8 free CPUs. Its Compose project `turnbase-churn` keeps running for the next build |
 | `scenarios/provision.js` | Creates `lt-00000`…`lt-01999` (log in, register if absent, log in again). Env `USERS` changes the count |
 
 ### Install details that differ from the plan
@@ -56,6 +57,7 @@ game-sandbox,frontend}:dev` built locally, and the Tic-Tac-Toe seed bundle in `t
 |---|---|
 | `scenarios/scale-in.js` | Reconnecting pairs for the scale-in test (`IMP-M18-10`); run through `test/scale-in-midgame.sh`, which scales the Platform 3 → 2 and deletes a pod mid-game and asserts 0 games lost |
 | `scenarios/smoke.js` | One pair (`lt-00000`, `lt-00001`), three games: two in one room (the second is the rematch), then one in a fresh room. Exits 0 with `tb_errors` at 0, `tb_games_completed` at 3 and both a `cold:true` and a `cold:false` `tb_game_start` sample. About 10 s. `THINK_MIN_MS=5000 THINK_MAX_MS=5000` stretches it to about 90 s of idle sockets, the heart-beat proof |
+| `scenarios/room-churn.js` | Pairs create, join and leave rooms over REST without a pause; no game. Run through `room-churn.sh` |
 | `test/selftest.js` | `k6 run loadtest/test/selftest.js`: STOMP codec and board helpers, no cluster needed |
 
 ### The pair loop (`lib/pair.js`, `lib/stomp.js`)

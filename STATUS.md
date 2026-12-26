@@ -1,12 +1,12 @@
 ## Last Session Summary
 
-**Date:** 2026-12-25 (session 311): **`IMP-M22-20` and `IMP-M22-21` done: "Restore it", the third step of the resilience programme.**
+**Date:** 2026-12-26 (session 312): **`IMP-M22-22` and `IMP-M22-23` done: "Scale it", the fourth step of the resilience programme.**
 
-- **Automatic backups** for the single server: `make up-backup`. The database's changes are saved within about five minutes, a full copy every day, game files every minute. Decision: [ADR-0025](docs/decisions/0025-continuous-encrypted-backups.md).
-- **An intruder on the server can neither delete nor read them.** The server's credential only adds, and the private key is with the operator.
-- **One command restores**, on the same or a new server, to the end or to a chosen moment. Accounts deleted since are deleted again, and everybody logs in anew. About one minute for a very small database.
-- **The pipeline loses a server and restores it for every change** (`deploy/backup/test/round-trip.sh`). Four alerts, their runbooks and a dashboard row watch the running backup.
-- **Not shown:** a restore from a real remote store, and of a large database ([`backup-and-restore.md`](docs/specs/deployment/backup-and-restore.md) §6).
+- **A mistake found and removed:** every join locked one row that all rooms of a game share, so joins of different rooms waited for each other. About 30% more rooms per second without it ([report](loadtest/reports/2026-12-26-m22-room-churn.md)).
+- **Less database work:** 31 statements per room instead of 40, and 13 connections borrowed instead of 17. No further speed-up that the runs can show.
+- **The pool stays at 10.** 20 and 40 made no more rooms: the platform's CPU is the limit now. Grafana shows that CPU (*JVM and Database*).
+- **The later steps are decided, each with the measurement that starts it** ([ADR-0026](docs/decisions/0026-scaling-the-database-in-steps.md)): more platform instances, a larger server, PgBouncer, a read replica, history split by month. No sharding.
+- **Not shown:** several platform instances on one database, and the load-test ceilings with this build. Both need a larger machine than this one.
 
 ## Current State
 
@@ -20,7 +20,8 @@
 
 - **Nothing in M22 can go on without the cloud.** `IMP-M22-05` and `IMP-M22-08` are the open items.
 - **Postponed by the owner, do not start:** the deployment. It still lacks the server's setup, a Compose file fit for the internet and a deployment command. `IMP-M22-05` waits for it, and `IMP-M22-08` for `IMP-M22-05`.
-- **Agreed with the owner: the resilience programme.** 1 *See it*, 2 *Break it* and 3 *Restore it* are done. **Next: 4 *Scale it*** (shorter database use in room create and join, measured before and after; an ADR on the later steps), 5 *Show it* (results, limits and incident reports; the stale README).
+- **Next: features and UI/UX improvements that the owner has in mind.** Ask which.
+- **Agreed with the owner: the resilience programme.** 1 *See it*, 2 *Break it*, 3 *Restore it* and 4 *Scale it* are done. Left: 5 *Show it* (results, limits and incident reports; the stale README). Documentation only, so it can wait until after the features.
 - **Left over from *Break it*:** the first errors after a platform start are missing from the error rate and the 15-day tile (`observability.md` §6); a Game Host that freezes with its connections open is not drilled.
 - Then Phase C (`docs/specs/backlog.md` *Load-test findings*).
 

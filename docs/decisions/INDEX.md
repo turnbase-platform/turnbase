@@ -33,6 +33,7 @@ Format: one file per decision, numbered sequentially (`NNNN-slug.md`). Status is
 | [0023](0023-every-game-in-its-own-gvisor-sandbox.md) | Every game is untrusted and runs in its own gVisor sandbox | Accepted |
 | [0024](0024-single-server-on-ovhcloud.md) | The first hosted deployment is one server at OVHcloud, described in OpenTofu | Accepted; deployment postponed |
 | [0025](0025-continuous-encrypted-backups.md) | Continuous, encrypted backups that the server can neither delete nor read | Accepted |
+| [0026](0026-scaling-the-database-in-steps.md) | The database is scaled in steps, each with the measurement that starts it; no sharding | Accepted |
 
 ## Provenance
 

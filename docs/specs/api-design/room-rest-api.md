@@ -128,7 +128,8 @@ In this order, all in one transaction, before the response is written:
 6. Claim the room (`room-lifecycle.md` §1.2). A newly inserted room is always free, so this is the
    adopt branch and cannot redirect.
 
-The insert of step 1 also locks the creator's own `app_user` row, for the reason given in §5 FR-JOIN-007.
+Steps 1 to 4 are one statement (`IMP-M22-22`); step 5 is a second one, because it must see what an earlier request of the same
+player committed. The first statement also locks the creator's own `app_user` row, for the reason given in §5 FR-JOIN-007.
 
 **Steps 2 and 3 are ordered and the order is load-bearing.** FR-TEAM-012 says teams are instantiated
 *before* the host is assigned. Reversed, there is no team to assign the host to and FR-TEAM-005 has
@@ -475,6 +476,11 @@ admitted join into a refusal, never admit one.
    including why a *failed* join (steps 1–4) must leave the invitation untouched instead — is
    [`room-invitation-rest-api.md`](room-invitation-rest-api.md) §4, which owns FR-INV-004…006.
 
+**What a join locks** (`IMP-M22-22`): the caller's `app_user` row and the `room` row, and nothing that rooms share. In particular never the
+`game_version` row, which is one row for every room of a game: locking it makes the joins of all those rooms wait for each other. The
+facts of steps 1–5 are then read in one statement of their own, after the locks are held. A statement that waits for a lock
+still sees the other tables as they were when it began, so it could miss a seat that was taken while it waited.
+
 Steps 1–7 are one transaction, run while step 0's lock is still held. `PLAYER_JOINED` is broadcast on
 `/topic/room.{roomId}` after the transaction commits and before the lock is released — commit before
 publish, `room-lifecycle.md` §2.1. A no-op join (step 2) never reaches step 6 or 7 and never
@@ -490,8 +496,8 @@ this instance does not own the old room, so its owner announces the departure on
 (`room-lifecycle.md` §5.1 duty 2).
 
 **A player's own creates and joins run one at a time** (`IMP-M22-18`). Each takes a row lock
-(`FOR NO KEY UPDATE`) on the caller's `app_user` row, in the same statement that inserts the room or reads the
-one to join, so it costs no extra round trip. The room's lock cannot do this, because the two requests are about
+(`FOR NO KEY UPDATE`) on the caller's `app_user` row: a create in the statement that inserts the room, a join in the
+one that locks the room to join. The room's lock cannot do this, because the two requests are about
 two different rooms. Without it, two requests sent at the same moment each saw "in no other room" and left the player in
 both, after which every later create or join failed.
 
